@@ -1,4 +1,4 @@
-import { parseRicoQuantities } from './finance-quantity-import-model.mjs';
+import { parseRicoQuantities, parseB3Quantities } from './finance-quantity-import-model.mjs?v=3';
 const MAX_BYTES = 15 * 1024 * 1024, MAX_PAGES = 30;
 
 export async function readRicoQuantitiesPdf(file) {
@@ -15,7 +15,8 @@ export async function readRicoQuantitiesPdf(file) {
   for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber++) {
     const page = await pdf.getPage(pageNumber);
     const items = (await page.getTextContent()).items;
-    quantities.push(...parseRicoQuantities(items, pageNumber));
+    const b3 = parseB3Quantities(items, pageNumber);
+    quantities.push(...(b3.length ? b3 : parseRicoQuantities(items, pageNumber)));
   }
   return quantities;
   } finally { await task.destroy(); }

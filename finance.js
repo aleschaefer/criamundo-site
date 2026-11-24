@@ -1,7 +1,7 @@
 import { importMarketData } from './finance-market-import.mjs?v=4';
 import { confirmQuantityImport, confirmAveragePriceImport } from './finance-quantity-preview.js?v=3';
 import { priceDifferencePercent, matchesPriceFilter } from './finance-price-comparison.mjs';
-import { readRicoQuantitiesPdf } from './finance-quantity-import.js';
+import { readRicoQuantitiesPdf } from './finance-quantity-import.js?v=3';
 import { quantityUpdatesForAssets } from './finance-quantity-import-model.mjs';
 import { consolidateAssets, assetGroupSummary } from './finance-consolidation.mjs?v=2';
 import { ASSET_TYPES as types, ASSET_SUBTYPES as subtypes, SUBTYPES_BY_TYPE, hasIncome, hasCurrentPrice } from './finance-types.mjs';
@@ -203,7 +203,8 @@ import { preferredSimilarAssets, similarSymbolKey, valuesForSimilarAssets } from
             importPrices.textContent = `Salvando ${updates.length}…`;
             const { response, result } = await fetchJsonWithTimeout('/api/admin/finance', { method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify({ type: 'asset-average-price-batch', items: updates }) });
             if (!response.ok) throw new Error(result.error || 'Não foi possível salvar os preços médios.');
-            data = result; render(); message(`${updates.length} preço(s) médio(s) importado(s) para ${group.owner} · ${subtypes[group.subType]}.`);
+            const summary = pdfImportSummary('Preços médios', group, updates, result.assets, 'averagePrice');
+            data = result; render(); message('Importação concluída. Consulte o resumo.'); alert(summary);
           } catch (error) { message(error.message || 'Não foi possível importar os preços médios.', true); }
           finally { fileInput.value = ''; busy = false; controls(); importPrices.textContent = 'Importar'; }
         });
@@ -245,7 +246,8 @@ import { preferredSimilarAssets, similarSymbolKey, valuesForSimilarAssets } from
             const { response, result } = await fetchJsonWithTimeout('/api/admin/finance', { method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify({ type: 'asset-quantity-batch', owner: group.owner, subType: group.subType, items: updates }) });
             if (!response.ok) throw new Error(result.error || 'Não foi possível salvar as quantidades.');
             assetGroupToReopen = { owner: group.owner, assetType: group.assetType, subType: group.subType };
-            data = result; render(); message(`${updates.length} quantidade(s) importada(s) para ${group.owner}.`);
+            const summary = pdfImportSummary('Quantidades', group, updates, result.assets, 'quantity');
+            data = result; render(); message('Importação concluída. Consulte o resumo.'); alert(summary);
           } catch (error) { message(error.message || 'Não foi possível importar as quantidades.', true); }
           finally { quantityFileInput.value = ''; busy = false; importButton.textContent = 'Importar'; controls(); }
         });
@@ -871,3 +873,17 @@ import { preferredSimilarAssets, similarSymbolKey, valuesForSimilarAssets } from
   updateTransactionAssets();
   controls();
 })();
+
+
+function pdfImportSummary(label, group, updates, savedAssets, field) {
+  const changed=[], unchanged=[], unconfirmed=[];
+  for(const update of updates){
+    const before=group.assets.find(asset=>asset.id===update.id);
+    const saved=savedAssets?.find(asset=>asset.id===update.id);
+    const name=`${before?.symbol||update.id} (${before?.owner||group.owner})`;
+    if(!saved||Number(saved[field])!==Number(update[field]))unconfirmed.push(name);
+    else if(Number(before[field])!==Number(saved[field]))changed.push(name);
+    else unchanged.push(name);
+  }
+  return `${label} — ${group.owner}\n\n${changed.length} registro(s) atualizado(s).\n${changed.length?changed.join('\n'):'Nenhum valor foi alterado.'}\n\n${unchanged.length} registro(s) já tinham o mesmo valor.\n${group.assets.length-updates.length} registro(s) sem correspondência no PDF.${unconfirmed.length?'\n\nNão confirmados: '+unconfirmed.join(', '):''}`;
+}
