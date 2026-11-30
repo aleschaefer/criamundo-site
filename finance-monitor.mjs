@@ -19,3 +19,8 @@ export function validateMonitor(action) {
   if (!points.some(point => point.date)) throw new Error('Preencha pelo menos uma data e valor atual.');
   return { id: action.id, symbol, subType: action.subType, points: sortMonitorPoints(points) };
 }
+
+export function monitorChangePercent(previous, current) {
+  if (!previous?.date || !current?.date || !Number.isFinite(previous.value) || !Number.isFinite(current.value) || previous.value <= 0) return null;
+  return (current.value - previous.value) / previous.value * 100;
+}

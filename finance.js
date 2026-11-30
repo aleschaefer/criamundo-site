@@ -1,4 +1,4 @@
-import { validateMonitor } from './finance-monitor.mjs?v=2';
+import { validateMonitor, monitorChangePercent } from './finance-monitor.mjs?v=3';
 import { showSaleSimulation } from './finance-sale-preview.js?v=3';
 import { importMarketData } from './finance-market-import.mjs?v=4';
 import { confirmQuantityImport, confirmAveragePriceImport } from './finance-quantity-preview.js?v=3';
@@ -677,6 +677,15 @@ import { preferredSimilarAssets, similarSymbolKey, valuesForSimilarAssets } from
       const row = document.createElement('tr');
       for (const value of [item.symbol, item.subType === 1 ? 'Ação' : 'FIIs', ...item.points.flatMap(point => [point.date ? formatTransactionDate(point.date) : '—', point.value == null ? '—' : money(point.value)])]) {
         const cell = document.createElement('td'); cell.textContent = value; row.append(cell);
+      }
+      for (const index of [1, 2]) {
+        const change = monitorChangePercent(item.points[index - 1], item.points[index]);
+        if (change === null) continue;
+        const percentage = document.createElement('small'); percentage.className = 'finance-price-difference';
+        percentage.textContent = ` (${change > 0 ? '+' : ''}${change.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%)`;
+        percentage.title = `Variação em relação ao valor atual ${index}`;
+        if (change !== 0) percentage.style.color = change > 0 ? '#69aaff' : '#ef7b72';
+        row.cells[3 + index * 2].append(percentage);
       }
       const cell = document.createElement('td'); const edit = document.createElement('button'); edit.type = 'button'; edit.className = 'button button-secondary'; edit.textContent = 'Editar';
       edit.addEventListener('click', () => {
