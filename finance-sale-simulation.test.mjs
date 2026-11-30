@@ -14,3 +14,10 @@ test('preço ausente não vira zero e custo zero não gera infinito', () => {
   assert.equal(simulateSales([{ quantity: 1, averagePrice: 10, currentPrice: null }]).difference, null);
   assert.equal(simulateSales([{ quantity: 1, averagePrice: 0, currentPrice: 10 }]).percent, null);
 });
+
+test('exibe quantidade consolidada e preços unitários ponderados', () => {
+  const { rows: [row] } = simulateSales([{ symbol: 'A', members: [{ quantity: 2, averagePrice: 10, currentPrice: 15 }, { quantity: 3, averagePrice: 20, currentPrice: 15 }] }]);
+  assert.equal(row.quantity, 5);
+  assert.equal(row.averagePrice, 16);
+  assert.equal(row.currentPrice, 15);
+});

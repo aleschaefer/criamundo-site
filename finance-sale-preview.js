@@ -1,10 +1,10 @@
-import { simulateSales } from './finance-sale-simulation.mjs';
+import { simulateSales } from './finance-sale-simulation.mjs?v=2';
 
 export function showSaleSimulation(assets) {
   const result = simulateSales(assets);
   const money = value => value === null ? 'Indisponível' : value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
   const previousFocus = document.activeElement;
-  const dialog = document.createElement('dialog'); dialog.className = 'finance-quantity-dialog';
+  const dialog = document.createElement('dialog'); dialog.className = 'finance-quantity-dialog'; dialog.style.width = 'min(1100px, calc(100vw - 32px))';
   dialog.setAttribute('aria-labelledby', 'finance-sale-title');
   const header = document.createElement('header');
   const title = document.createElement('h2'); title.id = 'finance-sale-title'; title.textContent = 'Simular Vendas';
@@ -14,17 +14,19 @@ export function showSaleSimulation(assets) {
   scroll.setAttribute('role', 'region'); scroll.setAttribute('aria-label', 'Resumo da simulação de vendas');
   const table = document.createElement('table');
   const head = document.createElement('thead'); const headings = document.createElement('tr');
-  for (const label of ['Sigla', 'Valor Total (Médio)', 'Valor total (Atual)']) {
+  for (const label of ['Sigla', 'Quantidade', 'Preço médio unitário', 'Preço atual unitário', 'Valor Total (Médio)', 'Valor total (Atual)']) {
     const cell = document.createElement('th'); cell.scope = 'col'; cell.textContent = label; headings.append(cell);
   }
   head.append(headings);
   const body = document.createElement('tbody');
-  const appendRow = (parent, symbol, average, current) => {
+  const appendRow = (parent, symbol, average, current, details = null) => {
     const row = document.createElement('tr'); const label = document.createElement('th'); label.scope = 'row'; label.textContent = symbol; row.append(label);
+    const values = details ? [details.quantity === null ? 'Indisponível' : details.quantity.toLocaleString('pt-BR'), money(details.averagePrice), money(details.currentPrice)] : ['—', '—', '—'];
+    for (const value of values) { const cell = document.createElement('td'); cell.textContent = value; row.append(cell); }
     for (const value of [average, current]) { const cell = document.createElement('td'); cell.textContent = money(value); row.append(cell); }
     parent.append(row);
   };
-  for (const row of result.rows) appendRow(body, row.symbol, row.average, row.current);
+  for (const row of result.rows) appendRow(body, row.symbol, row.average, row.current, row);
   const totals = document.createElement('tfoot'); appendRow(totals, 'Total', result.average, result.current);
   table.append(head, body, totals); scroll.append(table);
   const footer = document.createElement('footer'); const outcome = document.createElement('p');
