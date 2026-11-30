@@ -1,3 +1,4 @@
+import { showSaleSimulation } from './finance-sale-preview.js';
 import { importMarketData } from './finance-market-import.mjs?v=4';
 import { confirmQuantityImport, confirmAveragePriceImport } from './finance-quantity-preview.js?v=3';
 import { priceDifferencePercent, matchesPriceFilter } from './finance-price-comparison.mjs';
@@ -389,6 +390,33 @@ import { preferredSimilarAssets, similarSymbolKey, valuesForSimilarAssets } from
         priceFilter.addEventListener('change', () => { assetPriceFilters.set(filterKey, priceFilter.value); applyPriceFilter(); });
         filterLabel.append(priceFilter); options.append(filterLabel); wrap.append(emptyFilter); applyPriceFilter();
         if (importControls) options.append(importControls);
+        if ([1, 2].includes(group.subType)) {
+          const simulation = document.createElement('div'); simulation.className = 'finance-import-controls';
+          const selectLabel = document.createElement('label');
+          const selectAll = document.createElement('input'); selectAll.type = 'checkbox';
+          selectLabel.append(selectAll, ' Selecionar todos os ativos visíveis');
+          const simulate = document.createElement('button'); simulate.type = 'button'; simulate.className = 'button button-secondary'; simulate.textContent = 'Simular Vendas';
+          const count = document.createElement('span'); count.setAttribute('aria-live', 'polite');
+          const choices = sortableRows.map(item => {
+            const checkbox = document.createElement('input'); checkbox.type = 'checkbox';
+            checkbox.setAttribute('aria-label', `Selecionar ${item.asset.symbol} para simular venda`);
+            checkbox.style.marginRight = '0.5rem'; checkbox.style.width = 'auto';
+            item.element.cells[0].prepend(checkbox);
+            return { ...item, checkbox };
+          });
+          const updateSelection = () => {
+            const visible = choices.filter(item => !item.element.hidden);
+            const selected = visible.filter(item => item.checkbox.checked).length;
+            simulate.disabled = selected === 0; count.textContent = `${selected} selecionado(s)`;
+            selectAll.checked = visible.length > 0 && selected === visible.length;
+            selectAll.indeterminate = selected > 0 && selected < visible.length;
+          };
+          choices.forEach(item => item.checkbox.addEventListener('change', updateSelection));
+          selectAll.addEventListener('change', () => { choices.filter(item => !item.element.hidden).forEach(item => { item.checkbox.checked = selectAll.checked; }); updateSelection(); });
+          priceFilter.addEventListener('change', () => { choices.filter(item => item.element.hidden).forEach(item => { item.checkbox.checked = false; }); updateSelection(); });
+          simulate.addEventListener('click', () => showSaleSimulation(choices.filter(item => !item.element.hidden && item.checkbox.checked).map(item => item.asset)));
+          simulation.append(selectLabel, simulate, count); options.append(simulation); updateSelection();
+        }
         details.append(options);
       }
       details.append(wrap); ownerGroups.get(group.owner).append(details);
