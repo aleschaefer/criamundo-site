@@ -1,4 +1,4 @@
-import { showSaleSimulation } from './finance-sale-preview.js?v=2';
+import { showSaleSimulation } from './finance-sale-preview.js?v=3';
 import { importMarketData } from './finance-market-import.mjs?v=4';
 import { confirmQuantityImport, confirmAveragePriceImport } from './finance-quantity-preview.js?v=3';
 import { priceDifferencePercent, matchesPriceFilter } from './finance-price-comparison.mjs';
@@ -109,7 +109,7 @@ import { preferredSimilarAssets, similarSymbolKey, valuesForSimilarAssets } from
         });
         buttons.append(button);
       }
-    } else ['edit', 'delete'].forEach(action => {
+    } else (kind === 'transaction' && record.operation === 'VENDA' ? [] : ['edit', 'delete']).forEach(action => {
       const button = document.createElement('button'); button.type = 'button';
       button.className = `button ${action === 'delete' ? 'button-danger' : 'button-secondary'}`;
       button.textContent = action === 'edit' ? 'Editar' : 'Excluir';
@@ -414,7 +414,7 @@ import { preferredSimilarAssets, similarSymbolKey, valuesForSimilarAssets } from
           choices.forEach(item => item.checkbox.addEventListener('change', updateSelection));
           selectAll.addEventListener('change', () => { choices.filter(item => !item.element.hidden).forEach(item => { item.checkbox.checked = selectAll.checked; }); updateSelection(); });
           priceFilter.addEventListener('change', () => { choices.filter(item => item.element.hidden).forEach(item => { item.checkbox.checked = false; }); updateSelection(); });
-          simulate.addEventListener('click', () => showSaleSimulation(choices.filter(item => !item.element.hidden && item.checkbox.checked).map(item => item.asset)));
+          simulate.addEventListener('click', () => showSaleSimulation(choices.filter(item => !item.element.hidden && item.checkbox.checked).map(item => item.asset), request));
           simulation.append(selectLabel, simulate, count); options.append(simulation); updateSelection();
         }
         details.append(options);
@@ -653,7 +653,7 @@ import { preferredSimilarAssets, similarSymbolKey, valuesForSimilarAssets } from
     renderAssetGroups(assets);
     renderAssetManagement(data.assets);
     updateTransactionAssets();
-    [...transactions].reverse().forEach(item => row($('#finance-history'), [item.owner, formatTransactionDate(item.transactionDate), new Date(item.createdAt).toLocaleString('pt-BR'), item.name, types[item.assetType], subtypes[item.subType], quantity(item.quantity), money(item.value)], 'transaction', item));
+    [...transactions].reverse().forEach(item => row($('#finance-history'), [item.owner, formatTransactionDate(item.transactionDate), new Date(item.createdAt).toLocaleString('pt-BR'), item.name, item.operation || 'COMPRA', item.saleSymbol || '—', types[item.assetType], subtypes[item.subType], quantity(item.quantity), item.saleAveragePrice == null ? '—' : money(item.saleAveragePrice), item.saleCurrentPrice == null ? '—' : money(item.saleCurrentPrice), item.saleCost == null ? '—' : money(item.saleCost), money(item.value)], 'transaction', item));
   }
   async function request(action) {
     if (busy) return false;

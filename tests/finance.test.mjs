@@ -41,6 +41,7 @@ function database() {
   sql.exec(fixedIncomeDatesMigration);
   sql.exec(propertyEntryMigration);
   sql.exec(readFileSync(new URL('../migrations/0034_finance_minimum_price.sql', import.meta.url), 'utf8'));
+  sql.exec(readFileSync(new URL('../migrations/0039_finance_sales.sql', import.meta.url), 'utf8'));
   const prepare = (query) => {
     let args = [];
     const statement = sql.prepare(query);
@@ -683,4 +684,33 @@ test('lote de quantidades atualiza múltiplos ativos de modo atômico', async ()
   assert.equal((await handleFinance(request(action), env)).status, 200);
   data = await (await handleFinance(request(), env)).json();
   assert.deepEqual(data.assets.map(asset => asset.quantity).sort((a,b)=>a-b), [305, 1950]);
+});
+
+test('venda registra snapshot e baixa saldo uma vez', async () => {
+  const db = database();
+  db.sql.prepare("INSERT INTO finance_assets(id,owner,name,symbol,type,subtype,quantity,average_price,value,current_price) VALUES('sale-a','Ale','Ativo','ABCD3',1,1,10,20,200,30)").run();
+  const { registerSales } = await import('../finance-sale-api.mjs');
+  const action = { id: 'sale-test', items: [{ id: 'sale-a', revision: 0, quantity: 10, averagePrice: 20, currentPrice: 30 }] };
+  await registerSales(db, action); await registerSales(db, action);
+  assert.equal(db.sql.prepare('SELECT quantity FROM finance_assets').get().quantity, 0);
+  const rows = db.sql.prepare('SELECT * FROM finance_transactions').all();
+  assert.equal(rows.length, 1); assert.equal(rows[0].operation, 'VENDA'); assert.equal(rows[0].value, 300); assert.equal(rows[0].sale_cost, 200);
+  assert.equal(JSON.parse(rows[0].sale_snapshot).percent, 50);
+});
+test('venda recusa simulação desatualizada sem registrar parcialmente', async () => {
+  const db = database();
+  db.sql.exec("INSERT INTO finance_assets(id,owner,name,symbol,type,subtype,quantity,average_price,value,current_price) VALUES('sale-a','Ale','Ativo','ABCD3',1,1,10,20,200,30)");
+  const { registerSales } = await import('../finance-sale-api.mjs');
+  await assert.rejects(registerSales(db, { id: 'stale', items: [{ id: 'sale-a', revision: 1, quantity: 10, averagePrice: 20, currentPrice: 30 }] }));
+  assert.equal(db.sql.prepare('SELECT COUNT(*) AS n FROM finance_transactions').get().n, 0);
+});
+test('conflito durante gravação reverte todas as vendas do lote', async () => {
+  const db = database();
+  for (const id of ['a', 'b']) db.sql.prepare("INSERT INTO finance_assets(id,owner,name,symbol,type,subtype,quantity,average_price,value,current_price) VALUES(?,'Ale',?, ?,1,1,10,20,200,30)").run(id, id, id.toUpperCase());
+  const originalBatch = db.batch;
+  db.batch = async statements => { db.sql.exec("UPDATE finance_assets SET revision=1 WHERE id='b'"); return originalBatch(statements); };
+  const { registerSales } = await import('../finance-sale-api.mjs');
+  await assert.rejects(registerSales(db, { id: 'race', items: ['a','b'].map(id => ({ id, revision: 0, quantity: 10, averagePrice: 20, currentPrice: 30 })) }));
+  assert.equal(db.sql.prepare('SELECT COUNT(*) AS n FROM finance_transactions').get().n, 0);
+  assert.equal(db.sql.prepare("SELECT quantity FROM finance_assets WHERE id='a'").get().quantity, 10);
 });

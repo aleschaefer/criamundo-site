@@ -1,6 +1,6 @@
 import { simulateSales } from './finance-sale-simulation.mjs?v=2';
 
-export function showSaleSimulation(assets) {
+export function showSaleSimulation(assets, registerSale) {
   const result = simulateSales(assets);
   const money = value => value === null ? 'Indisponível' : value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
   const previousFocus = document.activeElement;
@@ -36,5 +36,23 @@ export function showSaleSimulation(assets) {
   const close = document.createElement('button'); close.type = 'button'; close.className = 'button'; close.textContent = 'Fechar'; close.autofocus = true;
   close.addEventListener('click', () => dialog.close());
   dialog.addEventListener('close', () => { dialog.remove(); if (previousFocus?.isConnected) previousFocus.focus(); }, { once: true });
-  footer.append(outcome, note, close); dialog.append(header, scroll, footer); document.body.append(dialog); dialog.showModal();
+  const sell = document.createElement('button'); sell.type = 'button'; sell.className = 'button button-secondary'; sell.textContent = 'Registrar venda';
+  const status = document.createElement('p'); status.setAttribute('role', 'status');
+  const requestId = crypto.randomUUID();
+  sell.disabled = !registerSale || result.difference === null || assets.some(asset => (asset.members || [asset]).some(member => member.quantity <= 0));
+  let saving = false;
+  dialog.addEventListener('cancel', event => { if (saving) event.preventDefault(); });
+  sell.addEventListener('click', async () => {
+    if (saving || !window.confirm('Registrar a VENDA de toda a quantidade dos ativos selecionados e baixar esses saldos da carteira?')) return;
+    saving = true; sell.disabled = true; close.disabled = true; status.textContent = 'Registrando vendas…';
+    try {
+      const saved = await registerSale({ type: 'sale-batch', id: requestId, items: assets.flatMap(asset => asset.members || [asset]).map(asset => ({ id: asset.id, revision: asset.revision, quantity: asset.quantity, averagePrice: asset.averagePrice, currentPrice: asset.currentPrice })) });
+      status.textContent = saved ? 'Vendas registradas com sucesso.' : 'Não foi possível confirmar o registro. Confira a mensagem na página e tente novamente.';
+      sell.disabled = Boolean(saved);
+      if (saved) note.textContent = 'Vendas registradas no histórico e quantidades baixadas da carteira.';
+    } catch (error) { status.textContent = error.message; sell.disabled = false; }
+    finally { saving = false; close.disabled = false; }
+  });
+  const actions = document.createElement('div'); actions.className = 'finance-quantity-preview-actions'; actions.append(close, sell);
+  footer.append(outcome, note, status, actions); dialog.append(header, scroll, footer); document.body.append(dialog); dialog.showModal();
 }
