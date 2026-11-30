@@ -1,4 +1,10 @@
 import { validTransactionDate } from './finance-date.mjs';
+export function sortMonitorPoints(points) {
+  return [...points].sort((a, b) => {
+    if (!a.date || !b.date) return Number(!a.date) - Number(!b.date);
+    return a.date.localeCompare(b.date);
+  });
+}
 export function validateMonitor(action) {
   if (typeof action.id !== 'string' || !/^[\w-]{1,80}$/.test(action.id)) throw new Error('Identificador inválido.');
   const symbol = String(action.symbol || '').trim().toUpperCase();
@@ -11,5 +17,5 @@ export function validateMonitor(action) {
     return { date: point.date, value: point.value };
   });
   if (!points.some(point => point.date)) throw new Error('Preencha pelo menos uma data e valor atual.');
-  return { id: action.id, symbol, subType: action.subType, points };
+  return { id: action.id, symbol, subType: action.subType, points: sortMonitorPoints(points) };
 }

@@ -728,3 +728,16 @@ test('monitoramento salva e edita os três pares sem alterar carteira', async ()
   action.points[1].date = null;
   assert.equal((await handleFinance(request(action), env)).status, 400);
 });
+
+test('monitoramento ordena datas e mantém valores associados ao criar e editar', async () => {
+  const env = envFor();
+  const early = { date: '2026-01-02', value: 10 }, middle = { date: '2026-11-30', value: 20 }, late = { date: '2027-01-01', value: 30 };
+  const action = { type: 'monitor', id: 'ordered', symbol: 'ABCD3', subType: 1, points: [late, early, middle] };
+  let response = await handleFinance(request(action), env);
+  assert.equal(response.status, 200);
+  assert.deepEqual((await response.json()).monitors[0].points, [early, middle, late]);
+  assert.deepEqual(JSON.parse(env.CONTENT_DB.sql.prepare('SELECT points FROM finance_monitors').get().points), [early, middle, late]);
+  action.points = [{ date: null, value: null }, late, early];
+  response = await handleFinance(request(action), env);
+  assert.deepEqual((await response.json()).monitors[0].points, [early, late, { date: null, value: null }]);
+});

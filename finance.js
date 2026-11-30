@@ -1,4 +1,4 @@
-import { validateMonitor } from './finance-monitor.mjs';
+import { validateMonitor } from './finance-monitor.mjs?v=2';
 import { showSaleSimulation } from './finance-sale-preview.js?v=3';
 import { importMarketData } from './finance-market-import.mjs?v=4';
 import { confirmQuantityImport, confirmAveragePriceImport } from './finance-quantity-preview.js?v=3';
@@ -209,7 +209,7 @@ import { preferredSimilarAssets, similarSymbolKey, valuesForSimilarAssets } from
             const { response, result } = await fetchJsonWithTimeout('/api/admin/finance', { method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify({ type: 'asset-average-price-batch', items: updates }) });
             if (!response.ok) throw new Error(result.error || 'Não foi possível salvar os preços médios.');
             const summary = pdfImportSummary('Preços médios', group, updates, result.assets, 'averagePrice');
-            data = result; renderMonitors(); render(); message('Importação concluída. Consulte o resumo.'); alert(summary);
+            data = result; render(); message('Importação concluída. Consulte o resumo.'); alert(summary);
           } catch (error) { message(error.message || 'Não foi possível importar os preços médios.', true); }
           finally { fileInput.value = ''; busy = false; controls(); importPrices.textContent = 'Importar'; }
         });
@@ -252,7 +252,7 @@ import { preferredSimilarAssets, similarSymbolKey, valuesForSimilarAssets } from
             if (!response.ok) throw new Error(result.error || 'Não foi possível salvar as quantidades.');
             assetGroupToReopen = { owner: group.owner, assetType: group.assetType, subType: group.subType };
             const summary = pdfImportSummary('Quantidades', group, updates, result.assets, 'quantity');
-            data = result; renderMonitors(); render(); message('Importação concluída. Consulte o resumo.'); alert(summary);
+            data = result; render(); message('Importação concluída. Consulte o resumo.'); alert(summary);
           } catch (error) { message(error.message || 'Não foi possível importar as quantidades.', true); }
           finally { quantityFileInput.value = ''; busy = false; importButton.textContent = 'Importar'; controls(); }
         });
@@ -622,6 +622,7 @@ import { preferredSimilarAssets, similarSymbolKey, valuesForSimilarAssets } from
     $('#finance-pie').setAttribute('aria-label', hasValue ? descriptions.join('; ') : 'Sem valores para exibir');
   }
   function render() {
+    renderMonitors();
     renderAllocation();
     const ownerAssets = data.assets.filter(asset => !selectedOwner || asset.owner === selectedOwner);
     const ownerTransactions = data.transactions.filter(item => !selectedOwner || item.owner === selectedOwner);
@@ -652,7 +653,6 @@ import { preferredSimilarAssets, similarSymbolKey, valuesForSimilarAssets } from
     $('#finance-history-empty').textContent = selectedAssetType === null ? 'Nenhuma transação registrada.' : `Nenhuma transação do tipo ${types[selectedAssetType]}.`;
     $('#finance-empty').hidden = assets.length > 0;
     $('#finance-history-empty').hidden = transactions.length > 0;
-    $('#finance-monitor-rows').replaceChildren(); resetMonitor();
     $('#finance-asset-groups').replaceChildren();
     $('#finance-history').replaceChildren();
     renderAssetGroups(assets);
@@ -701,7 +701,7 @@ import { preferredSimilarAssets, similarSymbolKey, valuesForSimilarAssets } from
       const result = await response.json();
       if (token !== generation) return false;
       if (!response.ok) throw new Error(result.error || 'Não foi possível acessar Investimentos.');
-      data = result; renderMonitors(); render(); message(action ? 'Salvo com sucesso.' : 'Dados atualizados.');
+      data = result; render(); message(action ? 'Salvo com sucesso.' : 'Dados atualizados.');
       return true;
     } catch (error) {
       if (token === generation) message(error.message || 'Não foi possível acessar Investimentos.', true);

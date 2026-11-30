@@ -1,4 +1,4 @@
-import { validateMonitor } from './finance-monitor.mjs';
+import { validateMonitor, sortMonitorPoints } from './finance-monitor.mjs';
 import { registerSales } from './finance-sale-api.mjs';
 import { calculateYields } from './finance-yield.mjs';
 import { validateAction, validateAssetQuantityBatch, validateAssetIncomeBatch, validateAssetAveragePriceBatch, validateAssetCurrentPriceBatch, validateAssetMinimumPriceBatch, validateAssetDeleteBatch } from './finance-model.mjs';
@@ -12,7 +12,7 @@ async function overview(db) {
     db.prepare('SELECT id, owner, asset_id AS assetId, name, type AS assetType, subtype AS subType, operation, sale_symbol AS saleSymbol, sale_average_price AS saleAveragePrice, sale_current_price AS saleCurrentPrice, sale_cost AS saleCost, sale_snapshot AS saleSnapshot, quantity, value, created_at AS createdAt, updated_at AS updatedAt, transaction_date AS transactionDate, revision FROM finance_transactions ORDER BY transaction_date, created_at, rowid'),
     db.prepare('SELECT id, symbol, subtype AS subType, points FROM finance_monitors ORDER BY symbol')
   ]);
-  return { monitors: monitors.results.map(item => ({ ...item, points: JSON.parse(item.points) })), assets: assets.results.map(asset => ({ ...asset, availableForPropertyEntry: Boolean(asset.availableForPropertyEntry), ...calculateYields(asset.currentIncome, asset.currentPrice, asset.averagePrice) })), transactions: transactions.results, total: assets.results.reduce((sum, asset) => sum + Math.round(asset.total * 100), 0) / 100 };
+  return { monitors: monitors.results.map(item => ({ ...item, points: sortMonitorPoints(JSON.parse(item.points)) })), assets: assets.results.map(asset => ({ ...asset, availableForPropertyEntry: Boolean(asset.availableForPropertyEntry), ...calculateYields(asset.currentIncome, asset.currentPrice, asset.averagePrice) })), transactions: transactions.results, total: assets.results.reduce((sum, asset) => sum + Math.round(asset.total * 100), 0) / 100 };
 }
 export async function handleFinance(request, env) {
   if (!await requireAdminSession(request, env)) return reply({ error: 'Sessão inválida. Entre novamente.' }, 401);
