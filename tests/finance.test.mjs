@@ -42,6 +42,7 @@ function database() {
   sql.exec(propertyEntryMigration);
   sql.exec(readFileSync(new URL('../migrations/0034_finance_minimum_price.sql', import.meta.url), 'utf8'));
   sql.exec(readFileSync(new URL('../migrations/0039_finance_sales.sql', import.meta.url), 'utf8'));
+  sql.exec(readFileSync(new URL('../migrations/0040_finance_monitors.sql', import.meta.url), 'utf8'));
   const prepare = (query) => {
     let args = [];
     const statement = sql.prepare(query);
@@ -713,4 +714,17 @@ test('conflito durante gravação reverte todas as vendas do lote', async () => 
   await assert.rejects(registerSales(db, { id: 'race', items: ['a','b'].map(id => ({ id, revision: 0, quantity: 10, averagePrice: 20, currentPrice: 30 })) }));
   assert.equal(db.sql.prepare('SELECT COUNT(*) AS n FROM finance_transactions').get().n, 0);
   assert.equal(db.sql.prepare("SELECT quantity FROM finance_assets WHERE id='a'").get().quantity, 10);
+});
+
+test('monitoramento salva e edita os três pares sem alterar carteira', async () => {
+  const env = envFor();
+  const action = { type: 'monitor', id: 'monitor-test', symbol: 'petr4', subType: 1, points: [{ date: '2026-11-30', value: 32.5 }, { date: null, value: null }, { date: '2026-12-02', value: 33 }] };
+  const response = await handleFinance(request(action), env);
+  assert.equal(response.status, 200);
+  const saved = await response.json(); assert.equal(saved.monitors[0].symbol, 'PETR4'); assert.equal(saved.assets.length, 0); assert.equal(saved.transactions.length, 0);
+  action.points[1] = { date: '2026-12-01', value: 32.8 };
+  const edited = await (await handleFinance(request(action), env)).json();
+  assert.equal(edited.monitors.length, 1); assert.equal(edited.monitors[0].points[1].value, 32.8);
+  action.points[1].date = null;
+  assert.equal((await handleFinance(request(action), env)).status, 400);
 });

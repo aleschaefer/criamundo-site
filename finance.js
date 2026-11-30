@@ -1,3 +1,4 @@
+import { validateMonitor } from './finance-monitor.mjs';
 import { showSaleSimulation } from './finance-sale-preview.js?v=3';
 import { importMarketData } from './finance-market-import.mjs?v=4';
 import { confirmQuantityImport, confirmAveragePriceImport } from './finance-quantity-preview.js?v=3';
@@ -21,6 +22,8 @@ import { preferredSimilarAssets, similarSymbolKey, valuesForSimilarAssets } from
   const assetForm = $('#finance-asset');
   const transactionForm = $('#finance-transaction');
   const assetImportForm = $('#finance-asset-import');
+  const monitorForm = $('#finance-monitor');
+  let monitorId = crypto.randomUUID();
   const status = $('#finance-status');
   const money = (value) => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(value);
   const yieldPercent = value => Number.isFinite(value) ? new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 5 }).format(value) + '%' : '—';
@@ -46,7 +49,7 @@ import { preferredSimilarAssets, similarSymbolKey, valuesForSimilarAssets } from
     status.className = `save-status${error ? ' is-error' : ''}`;
   }
   function controls() {
-    [assetForm, transactionForm, assetImportForm].forEach(form => {
+    [assetForm, transactionForm, assetImportForm, monitorForm].forEach(form => {
       for (const input of form.elements) input.disabled = busy || !data;
     });
     marketFields();
@@ -56,6 +59,7 @@ import { preferredSimilarAssets, similarSymbolKey, valuesForSimilarAssets } from
     section.querySelectorAll('.finance-market-import, .finance-import-choice, .finance-import-button, [data-record-action], [data-finance-view], [data-filter-type], .finance-income-batch, .finance-current-price-batch, .finance-minimum-price-batch, .finance-average-price-import, #finance-filter-clear, #finance-print-pdf, #finance-assets-delete, #finance-assets-select-all, .finance-asset-select').forEach(control => { control.disabled = busy || control.dataset.locked === 'true'; });
   }
   function view(name) {
+    $('#finance-monitor-view').hidden = name !== 'monitor';
     assetForm.hidden = name !== 'asset';
     transactionForm.hidden = name !== 'transaction';
     assetImportForm.hidden = name !== 'import-assets';
@@ -205,7 +209,7 @@ import { preferredSimilarAssets, similarSymbolKey, valuesForSimilarAssets } from
             const { response, result } = await fetchJsonWithTimeout('/api/admin/finance', { method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify({ type: 'asset-average-price-batch', items: updates }) });
             if (!response.ok) throw new Error(result.error || 'Não foi possível salvar os preços médios.');
             const summary = pdfImportSummary('Preços médios', group, updates, result.assets, 'averagePrice');
-            data = result; render(); message('Importação concluída. Consulte o resumo.'); alert(summary);
+            data = result; renderMonitors(); render(); message('Importação concluída. Consulte o resumo.'); alert(summary);
           } catch (error) { message(error.message || 'Não foi possível importar os preços médios.', true); }
           finally { fileInput.value = ''; busy = false; controls(); importPrices.textContent = 'Importar'; }
         });
@@ -248,7 +252,7 @@ import { preferredSimilarAssets, similarSymbolKey, valuesForSimilarAssets } from
             if (!response.ok) throw new Error(result.error || 'Não foi possível salvar as quantidades.');
             assetGroupToReopen = { owner: group.owner, assetType: group.assetType, subType: group.subType };
             const summary = pdfImportSummary('Quantidades', group, updates, result.assets, 'quantity');
-            data = result; render(); message('Importação concluída. Consulte o resumo.'); alert(summary);
+            data = result; renderMonitors(); render(); message('Importação concluída. Consulte o resumo.'); alert(summary);
           } catch (error) { message(error.message || 'Não foi possível importar as quantidades.', true); }
           finally { quantityFileInput.value = ''; busy = false; importButton.textContent = 'Importar'; controls(); }
         });
@@ -648,12 +652,41 @@ import { preferredSimilarAssets, similarSymbolKey, valuesForSimilarAssets } from
     $('#finance-history-empty').textContent = selectedAssetType === null ? 'Nenhuma transação registrada.' : `Nenhuma transação do tipo ${types[selectedAssetType]}.`;
     $('#finance-empty').hidden = assets.length > 0;
     $('#finance-history-empty').hidden = transactions.length > 0;
+    $('#finance-monitor-rows').replaceChildren(); resetMonitor();
     $('#finance-asset-groups').replaceChildren();
     $('#finance-history').replaceChildren();
     renderAssetGroups(assets);
     renderAssetManagement(data.assets);
     updateTransactionAssets();
     [...transactions].reverse().forEach(item => row($('#finance-history'), [item.owner, formatTransactionDate(item.transactionDate), new Date(item.createdAt).toLocaleString('pt-BR'), item.name, item.operation || 'COMPRA', item.saleSymbol || '—', types[item.assetType], subtypes[item.subType], quantity(item.quantity), item.saleAveragePrice == null ? '—' : money(item.saleAveragePrice), item.saleCurrentPrice == null ? '—' : money(item.saleCurrentPrice), item.saleCost == null ? '—' : money(item.saleCost), money(item.value)], 'transaction', item));
+  }
+  function resetMonitor() { monitorId = crypto.randomUUID(); monitorForm.reset(); }
+  $('#finance-monitor-new').addEventListener('click', resetMonitor);
+  monitorForm.addEventListener('submit', async event => {
+    event.preventDefault();
+    const fields = monitorForm.elements;
+    try {
+      const action = validateMonitor({ id: monitorId, symbol: fields.symbol.value, subType: Number(fields.subType.value), points: [0,1,2].map(index => ({ date: fields[`date${index}`].value, value: fields[`value${index}`].value === '' ? null : Number(fields[`value${index}`].value) })) });
+      if (await request({ ...action, type: 'monitor' })) resetMonitor();
+    } catch (error) { message(error.message, true); }
+  });
+  function renderMonitors() {
+    const body = $('#finance-monitor-rows'); body.replaceChildren();
+    $('#finance-monitor-empty').hidden = Boolean(data?.monitors?.length);
+    for (const item of data?.monitors || []) {
+      const row = document.createElement('tr');
+      for (const value of [item.symbol, item.subType === 1 ? 'Ação' : 'FIIs', ...item.points.flatMap(point => [point.date ? formatTransactionDate(point.date) : '—', point.value == null ? '—' : money(point.value)])]) {
+        const cell = document.createElement('td'); cell.textContent = value; row.append(cell);
+      }
+      const cell = document.createElement('td'); const edit = document.createElement('button'); edit.type = 'button'; edit.className = 'button button-secondary'; edit.textContent = 'Editar';
+      edit.addEventListener('click', () => {
+        if (busy) return;
+        monitorId = item.id; monitorForm.elements.symbol.value = item.symbol; monitorForm.elements.subType.value = item.subType;
+        item.points.forEach((point,index) => { monitorForm.elements[`date${index}`].value = point.date || ''; monitorForm.elements[`value${index}`].value = point.value ?? ''; });
+        monitorForm.scrollIntoView({ behavior: 'smooth', block: 'start' }); monitorForm.elements.symbol.focus({ preventScroll: true });
+      });
+      cell.append(edit); row.append(cell); body.append(row);
+    }
   }
   async function request(action) {
     if (busy) return false;
@@ -668,7 +701,7 @@ import { preferredSimilarAssets, similarSymbolKey, valuesForSimilarAssets } from
       const result = await response.json();
       if (token !== generation) return false;
       if (!response.ok) throw new Error(result.error || 'Não foi possível acessar Investimentos.');
-      data = result; render(); message(action ? 'Salvo com sucesso.' : 'Dados atualizados.');
+      data = result; renderMonitors(); render(); message(action ? 'Salvo com sucesso.' : 'Dados atualizados.');
       return true;
     } catch (error) {
       if (token === generation) message(error.message || 'Não foi possível acessar Investimentos.', true);
@@ -891,6 +924,7 @@ import { preferredSimilarAssets, similarSymbolKey, valuesForSimilarAssets } from
     $('#finance-filter-clear').hidden = true;
     clearEdit('asset'); clearEdit('transaction');
     clearAssetImport();
+    $('#finance-monitor-rows').replaceChildren(); resetMonitor();
     $('#finance-asset-groups').replaceChildren(); $('#finance-assets-groups').replaceChildren(); $('#finance-history').replaceChildren();
     transactionForm.elements.assetId.replaceChildren();
     $('#finance-total').textContent = '—'; $('#finance-average-total').textContent = '—'; $('#finance-income-total').textContent = '—'; $('#finance-count').textContent = '—';

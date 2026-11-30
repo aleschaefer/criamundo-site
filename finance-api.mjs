@@ -1,3 +1,4 @@
+import { validateMonitor } from './finance-monitor.mjs';
 import { registerSales } from './finance-sale-api.mjs';
 import { calculateYields } from './finance-yield.mjs';
 import { validateAction, validateAssetQuantityBatch, validateAssetIncomeBatch, validateAssetAveragePriceBatch, validateAssetCurrentPriceBatch, validateAssetMinimumPriceBatch, validateAssetDeleteBatch } from './finance-model.mjs';
@@ -6,11 +7,12 @@ import { validateAssetImport } from './finance-asset-import-model.mjs';
 const reply = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
 async function overview(db) {
   // Um batch fornece uma visão consistente das duas tabelas.
-  const [assets, transactions] = await db.batch([
+  const [assets, transactions, monitors] = await db.batch([
     db.prepare('SELECT id, owner, name, symbol, type AS assetType, subtype AS subType, quantity, minimum_price AS minimumPrice, average_price AS averagePrice, value AS total, COALESCE(current_price, average_price) AS currentPrice, current_income AS currentIncome, entry_date AS entryDate, exit_date AS exitDate, available_for_property_entry AS availableForPropertyEntry, current_price IS NULL AS priceIsDefault, created_at AS createdAt, updated_at AS updatedAt, revision, (SELECT COUNT(*) FROM finance_transactions t WHERE t.asset_id = finance_assets.id) AS transactionCount FROM finance_assets ORDER BY owner, name, type'),
-    db.prepare('SELECT id, owner, asset_id AS assetId, name, type AS assetType, subtype AS subType, operation, sale_symbol AS saleSymbol, sale_average_price AS saleAveragePrice, sale_current_price AS saleCurrentPrice, sale_cost AS saleCost, sale_snapshot AS saleSnapshot, quantity, value, created_at AS createdAt, updated_at AS updatedAt, transaction_date AS transactionDate, revision FROM finance_transactions ORDER BY transaction_date, created_at, rowid')
+    db.prepare('SELECT id, owner, asset_id AS assetId, name, type AS assetType, subtype AS subType, operation, sale_symbol AS saleSymbol, sale_average_price AS saleAveragePrice, sale_current_price AS saleCurrentPrice, sale_cost AS saleCost, sale_snapshot AS saleSnapshot, quantity, value, created_at AS createdAt, updated_at AS updatedAt, transaction_date AS transactionDate, revision FROM finance_transactions ORDER BY transaction_date, created_at, rowid'),
+    db.prepare('SELECT id, symbol, subtype AS subType, points FROM finance_monitors ORDER BY symbol')
   ]);
-  return { assets: assets.results.map(asset => ({ ...asset, availableForPropertyEntry: Boolean(asset.availableForPropertyEntry), ...calculateYields(asset.currentIncome, asset.currentPrice, asset.averagePrice) })), transactions: transactions.results, total: assets.results.reduce((sum, asset) => sum + Math.round(asset.total * 100), 0) / 100 };
+  return { monitors: monitors.results.map(item => ({ ...item, points: JSON.parse(item.points) })), assets: assets.results.map(asset => ({ ...asset, availableForPropertyEntry: Boolean(asset.availableForPropertyEntry), ...calculateYields(asset.currentIncome, asset.currentPrice, asset.averagePrice) })), transactions: transactions.results, total: assets.results.reduce((sum, asset) => sum + Math.round(asset.total * 100), 0) / 100 };
 }
 export async function handleFinance(request, env) {
   if (!await requireAdminSession(request, env)) return reply({ error: 'Sessão inválida. Entre novamente.' }, 401);
@@ -20,7 +22,13 @@ export async function handleFinance(request, env) {
     const db = env.CONTENT_DB;
     if (request.method === 'GET') return reply(await overview(db));
     let action;
-    try { const body=await request.json();action=body?.type==='sale-batch'?body:body?.type==='asset-quantity-batch'?validateAssetQuantityBatch(body):body?.type==='asset-import'?validateAssetImport(body):body?.type==='asset-income-batch'?validateAssetIncomeBatch(body):body?.type==='asset-average-price-batch'?validateAssetAveragePriceBatch(body):body?.type==='asset-minimum-price-batch'?validateAssetMinimumPriceBatch(body):body?.type==='asset-current-price-batch'?validateAssetCurrentPriceBatch(body):body?.type==='asset-delete-batch'?validateAssetDeleteBatch(body):validateAction(body); } catch (error) { return reply({ error: error.message }, 400); }
+    try { const body=await request.json();action=body?.type==='monitor'?{ ...validateMonitor(body), type: 'monitor' }:body?.type==='sale-batch'?body:body?.type==='asset-quantity-batch'?validateAssetQuantityBatch(body):body?.type==='asset-import'?validateAssetImport(body):body?.type==='asset-income-batch'?validateAssetIncomeBatch(body):body?.type==='asset-average-price-batch'?validateAssetAveragePriceBatch(body):body?.type==='asset-minimum-price-batch'?validateAssetMinimumPriceBatch(body):body?.type==='asset-current-price-batch'?validateAssetCurrentPriceBatch(body):body?.type==='asset-delete-batch'?validateAssetDeleteBatch(body):validateAction(body); } catch (error) { return reply({ error: error.message }, 400); }
+    if (action.type === 'monitor') {
+      await db.prepare(`INSERT INTO finance_monitors(id,symbol,subtype,points) VALUES(?1,?2,?3,?4)
+        ON CONFLICT(id) DO UPDATE SET symbol=excluded.symbol,subtype=excluded.subtype,points=excluded.points,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')`)
+        .bind(action.id,action.symbol,action.subType,JSON.stringify(action.points)).run();
+      return reply(await overview(db));
+    }
     if (action.type === 'sale-batch') {
       try { await registerSales(db, action); } catch (error) { return reply({ error: error.message }, 409); }
       return reply(await overview(db));
@@ -125,6 +133,6 @@ export async function handleFinance(request, env) {
     if (/UNIQUE constraint/i.test(error.message)) return reply({ error: 'Já existe um ativo deste proprietário com esta sigla, nome, tipo e subtipo.' }, 409);
     if (/CHECK constraint/i.test(error.message)) return reply({ error: 'A operação excede os limites de quantidade, preço médio ou valor do ativo.' }, 400);
     console.error('Finance database error', error);
-    return reply({ error: 'Não foi possível acessar Investimentos. Verifique a conexão e se as migrações de Investimentos até 0039 foram aplicadas no banco.' }, 503);
+    return reply({ error: 'Não foi possível acessar Investimentos. Verifique a conexão e se as migrações de Investimentos até 0040 foram aplicadas no banco.' }, 503);
   }
 }
