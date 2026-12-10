@@ -1,5 +1,5 @@
 import { validateMonitor, monitorChangePercent } from './finance-monitor.mjs?v=3';
-import { showSaleSimulation } from './finance-sale-preview.js?v=3';
+import { showSaleSimulation } from './finance-sale-preview.js?v=4';
 import { importMarketData } from './finance-market-import.mjs?v=4';
 import { confirmQuantityImport, confirmAveragePriceImport } from './finance-quantity-preview.js?v=3';
 import { priceDifferencePercent, matchesPriceFilter } from './finance-price-comparison.mjs';

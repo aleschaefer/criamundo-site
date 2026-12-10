@@ -5,6 +5,7 @@ import { simulateSales } from './finance-sale-simulation.mjs';
 test('calcula resultado ponderado pelo custo, não média dos percentuais', () => {
   const result = simulateSales([{ symbol: 'A', quantity: 10, averagePrice: 10, currentPrice: 20 }, { symbol: 'B', quantity: 10, averagePrice: 90, currentPrice: 80 }]);
   assert.equal(result.average, 1000); assert.equal(result.current, 1000); assert.equal(result.percent, 0);
+  assert.equal(result.rows[0].difference, 100); assert.equal(result.rows[1].difference, -100);
 });
 test('soma os membros consolidados e calcula perda', () => {
   const result = simulateSales([{ symbol: 'A', members: [{ quantity: 2, averagePrice: 10, currentPrice: 5 }, { quantity: 3, averagePrice: 20, currentPrice: 5 }] }]);
@@ -20,4 +21,5 @@ test('exibe quantidade consolidada e preços unitários ponderados', () => {
   assert.equal(row.quantity, 5);
   assert.equal(row.averagePrice, 16);
   assert.equal(row.currentPrice, 15);
+  assert.equal(row.difference, -5);
 });
