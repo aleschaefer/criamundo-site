@@ -582,6 +582,7 @@ input[readonly] { color: var(--gold); background: var(--gold-soft); }
 .card-inline-edit input[data-inline-field="value"] { width: 105px; min-width: 105px; }
 .finance-pie-legend li { column-gap: 9px; }
 .finance-pie-legend .card-group-label { margin-right: 3px; }
+.card-expense-group-select { min-width: 150px; padding: 7px 9px; }
 
 .finance-legend-filter { width: 100%; min-height: 48px; padding: 10px; border: 1px solid transparent; border-radius: 10px; color: var(--text); background: transparent; text-align: left; cursor: pointer; }
 .finance-legend-filter:hover { background: var(--panel-soft); border-color: var(--line); }
