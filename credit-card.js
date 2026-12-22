@@ -50,7 +50,9 @@ function renderExpenses(){
   const rows=data?.transactions.filter(item=>item.periodId===periodId)||[];
   $('#card-invoice-status').hidden=!periodIsClosed(period);
   const totals=new Map();rows.forEach(item=>totals.set(item.groupId,(totals.get(item.groupId)||0)+Math.round(item.value*100)));
-  const total=[...totals.values()].reduce((a,b)=>a+b,0),chartTotals=new Map([...totals].filter(([,cents])=>cents>0)),chartTotal=[...chartTotals.values()].reduce((a,b)=>a+b,0);
+  const total=[...totals.values()].reduce((a,b)=>a+b,0);
+  const sortedChartEntries=[...totals].filter(([,cents])=>cents>0).sort(([leftId,leftCents],[rightId,rightCents])=>rightCents-leftCents||(data.groups.find(group=>group.id===leftId)?.name||'').localeCompare(data.groups.find(group=>group.id===rightId)?.name||'','pt-BR'));
+  const chartTotals=new Map(sortedChartEntries),chartTotal=[...chartTotals.values()].reduce((a,b)=>a+b,0);
   if(expenseGroupFilterId&&!chartTotals.has(expenseGroupFilterId))expenseGroupFilterId=null;
   const visibleRows=expenseGroupFilterId?rows.filter(item=>item.groupId===expenseGroupFilterId):rows;
   $('#card-expenses-empty').hidden=rows.length>0;$('#card-expenses-empty').textContent=!periodId?'Selecione uma fatura.':'Nenhuma transação se encaixa nas datas desta fatura.';
