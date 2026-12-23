@@ -545,3 +545,15 @@ Antes de publicar esta versão, aplique a migração:
 ```sh
 npx wrangler d1 execute criamundo-content --remote --file=migrations/0034_finance_minimum_price.sql
 ```
+
+### Gastos recorrentes e valores por mês (0041)
+
+Para que os gastos cadastrados apareçam automaticamente em todas as competências e
+possam ter um valor diferente em um mês específico, aplique:
+
+```sh
+npx wrangler d1 execute criamundo-content --remote --file=migrations/0041_monthly_expense_recurring_values.sql
+```
+
+Os valores atuais são preservados como padrão recorrente. Uma alteração feita em
+**Gerenciar Gastos** passa a valer somente para o mês e o ano selecionados.

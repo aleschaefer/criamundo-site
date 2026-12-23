@@ -18,7 +18,7 @@ export function monthlyExpenseGroupSlices(expenses){
 }
 
 export function validateMonthlyExpenseAction(body){
-  if(!body||!['group','expense','income','month','settlement','consideration','delete-all-expenses','delete-all-incomes'].includes(body.type))throw new Error('Operação inválida.');
+  if(!body||!['group','expense','income','month','settlement','consideration','monthly-value','delete-all-expenses','delete-all-incomes'].includes(body.type))throw new Error('Operação inválida.');
   if(body.type==='delete-all-expenses'||body.type==='delete-all-incomes')return{type:body.type};
   const operation=body.operation||'create';
   if(['group','expense','income'].includes(body.type)&&operation==='delete'){const revision=Number(body.revision);if(!Number.isInteger(revision)||revision<0)throw new Error('Revisão inválida.');return{type:body.type,operation,id:id(body.id),revision};}
@@ -34,6 +34,10 @@ export function validateMonthlyExpenseAction(body){
   }
   if(body.type==='settlement')return{type:'settlement',expenseId:id(body.expenseId),...period(body),settled:body.settled===true};
   if(body.type==='consideration')return{type:'consideration',expenseId:id(body.expenseId),...period(body),disregarded:body.disregarded===true};
+  if(body.type==='monthly-value'){
+    const value=Number(body.value);if(!Number.isFinite(value)||value<0||value>99999999.99||Math.round(value*100)!==value*100)throw new Error('Valor mensal inválido.');
+    return{type:'monthly-value',expenseId:id(body.expenseId),...period(body),value};
+  }
   if(Array.isArray(body.entries)){
     if(body.entries.length>1000)throw new Error('Quantidade de gastos excede o limite.');
     const seen=new Set(),entries=body.entries.map(item=>{const expenseId=id(item?.expenseId);if(seen.has(expenseId))throw new Error('Gasto repetido na competência.');seen.add(expenseId);return{expenseId,settled:item.settled===true,disregarded:item.disregarded===true};});
