@@ -11,11 +11,15 @@ export function simulateSales(assets) {
       return members.reduce((sum, member) => sum + Number(member.quantity) * Number(member[field]), 0) / quantity;
     };
     const average = total('averagePrice'), current = total('currentPrice');
+    const monthlyIncome = members.every(member => valid(member.quantity) && valid(member.currentIncome))
+      ? Math.round(members.reduce((sum, member) => sum + Number(member.quantity) * Number(member.currentIncome) / (Number(member.subType) === 1 ? 12 : 1), 0) * 100) / 100
+      : null;
     const difference = average !== null && current !== null ? Math.round((current - average) * 100) / 100 : null;
-    return { symbol: asset.symbol || '—', quantity, averagePrice: unitPrice('averagePrice'), currentPrice: unitPrice('currentPrice'), average, current, difference };
+    return { symbol: asset.symbol || '—', quantity, averagePrice: unitPrice('averagePrice'), currentPrice: unitPrice('currentPrice'), average, current, difference, monthlyIncome };
   });
   const sum = field => rows.every(row => row[field] !== null) ? Math.round(rows.reduce((value, row) => value + row[field], 0) * 100) / 100 : null;
   const average = sum('average'), current = sum('current');
   const difference = average !== null && current !== null ? Math.round((current - average) * 100) / 100 : null;
-  return { rows, average, current, difference, percent: average > 0 && difference !== null ? difference / average * 100 : null };
+  const monthlyIncome = rows.every(row => row.monthlyIncome !== null) ? Math.round(rows.reduce((sum, row) => sum + row.monthlyIncome, 0) * 100) / 100 : null;
+  return { rows, average, current, difference, monthlyIncome, percent: average > 0 && difference !== null ? difference / average * 100 : null };
 }
