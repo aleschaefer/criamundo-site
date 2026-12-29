@@ -668,3 +668,14 @@ input[readonly] { color: var(--gold); background: var(--gold-soft); }
 #reminders-list small { display: block; font-size: .75rem; margin-top: 4px; }
 
 #reminder-title-search { display: block; width: 100%; min-width: 140px; max-width: 240px; margin-top: 8px; padding: 8px 9px; font-size: .9rem; }
+
+#finance-radar { margin: 20px 0; }
+#finance-radar [hidden] { display:none; }
+#finance-radar details { border-top: 1px solid var(--line); }
+#finance-radar summary { padding: 14px 0; cursor: pointer; font-weight: 700; }
+#finance-radar article { border-top: 1px solid var(--line); padding: 14px 0; overflow-wrap: anywhere; }
+#finance-radar article p { margin: 6px 0; }
+#finance-radar article small { color: var(--muted); }
+#finance-radar a { color: var(--gold); text-decoration: underline; }
+#finance-radar .finance-radar-drop td { color: var(--danger, #ef7b72); font-weight: 700; }
+@media print { body.finance-printing #finance-radar { display: none; } }

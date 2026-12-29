@@ -1,5 +1,5 @@
 const enc=new TextEncoder();
-const AUTH_EMAIL='aleschaefer@gmail.com';
+export const AUTH_EMAIL='aleschaefer@gmail.com';
 const DEFAULT_EMAIL_FROM='onboarding@resend.dev';
 const CODE_TTL_MS=10*60*1000;
 const RESEND_WAIT_SECONDS=60;

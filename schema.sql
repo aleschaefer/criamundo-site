@@ -296,3 +296,20 @@ CREATE TABLE IF NOT EXISTS market_list_items (list_id TEXT NOT NULL,item_id TEXT
 CREATE INDEX IF NOT EXISTS idx_market_items_category ON market_items(category_id);
 CREATE INDEX IF NOT EXISTS idx_market_lists_date ON market_lists(list_date DESC);
 CREATE INDEX IF NOT EXISTS idx_market_list_items_item ON market_list_items(item_id);
+-- Uma leitura por sigla, compartilhada entre as carteiras.
+CREATE TABLE IF NOT EXISTS finance_radar (
+  symbol TEXT PRIMARY KEY,
+  snapshot TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS finance_radar_alerts (
+  symbol TEXT NOT NULL,
+  trading_day TEXT NOT NULL,
+  message TEXT NOT NULL,
+  sent_at TEXT,
+  PRIMARY KEY (symbol, trading_day)
+);
+CREATE TABLE IF NOT EXISTS finance_radar_status (
+  id INTEGER PRIMARY KEY CHECK(id=1),
+  attempted_at INTEGER NOT NULL,
+  report TEXT
+);

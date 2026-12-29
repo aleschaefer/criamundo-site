@@ -1,3 +1,4 @@
+import { connectedOwners, handleRadar, runRadar } from './finance-radar-api.mjs';
 import { handleFinance } from './finance-api.mjs';
 import { handleCreditCard } from './credit-card-api.mjs';
 import { handleMonthlyExpenses } from './monthly-expenses-api.mjs';
@@ -158,8 +159,13 @@ async function handleGetLatestBackup(request, env) {
 
 
 export default {
+  async scheduled(event, env) {
+    if (env.BRAPI_TOKEN || env.FINTAY_API_KEY || connectedOwners(env).length) await runRadar(env);
+  },
   async fetch(request, env) {
     const url = new URL(request.url);
+
+    if (url.pathname === "/api/admin/finance/radar") return handleRadar(request, env);
 
     if (url.pathname === "/api/admin/finance") {
       return handleFinance(request, env);

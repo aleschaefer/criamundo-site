@@ -557,3 +557,48 @@ npx wrangler d1 execute criamundo-content --remote --file=migrations/0041_monthl
 
 Os valores atuais são preservados como padrão recorrente. Uma alteração feita em
 **Gerenciar Gastos** passa a valer somente para o mês e o ano selecionados.
+
+### Radar da carteira (0042)
+
+Para bancos existentes, aplique a migração uma vez antes de publicar. Em banco novo, schema.sql já inclui as tabelas.
+
+```sh
+npx wrangler d1 execute criamundo-content --remote --file=migrations/0042_finance_radar.sql
+```
+
+Cadastre os segredos no Worker correspondente. Use o painel Cloudflare ou os comandos interativos abaixo, apenas para os serviços contratados. Mantenha as chaves fora do repositório.
+
+```sh
+npx wrangler secret put BRAPI_TOKEN
+npx wrangler secret put FINTAY_API_KEY
+```
+
+- brapi.dev precisa de acesso às cotações em lotes de 10, dividendos v2 de ações e FIIs e notícias de empresas (Pro). Confira o atraso e os limites do plano. O Worker consulta preços a cada 15 minutos, proventos diariamente e publicações a cada hora. A brapi recebe as siglas em carteira. Os cálculos usam dividendos e JCP pagos nos últimos 12 meses para ações e último rendimento pago para FIIs. Na ausência de dados válidos, conserva os valores cadastrados.
+- A API de comunicados da CVM via Fintay traz até cinco fatos relevantes recentes por sigla de companhia aberta. A consulta cobre até oito páginas de 200 documentos dos últimos 30 dias. O painel indica cobertura parcial quando necessário. Os resumos dependem da fonte. Notícias da brapi complementam a cobertura de ações e FIIs.
+- Alertas de queda de pelo menos 5% em relação ao fechamento anterior usam RESEND_API_KEY e AUTH_EMAIL_FROM. O destinatário padrão é o e-mail de autenticação. FINANCE_ALERT_EMAIL permite substituí-lo. A chave de idempotência usa sigla e data do pregão. Em falha, o próximo ciclo tenta novamente no mesmo dia.
+- Publique o Worker com o agendamento de wrangler.jsonc. Em Investimentos → Visão geral → Radar da carteira, confira a última consulta e as pendências. Atualizar carteira executa uma consulta imediata com intervalo mínimo de dois minutos. O cron roda de segunda a sexta das 10h às 18h45 em Brasília, inclusive com o painel fechado.
+
+#### Rico via Pluggy Passport — Ale e Ana
+
+A [cobertura da Pluggy](https://docs.pluggy.ai/en/docs/open-finance/investments) inclui ações e FIIs da Rico Investimentos (Open Finance, 605). Cada titular deve fazer a própria autorização. O [guia do Passport](https://passport.pluggy.ai/api-guide) limita o acesso gratuito à consulta dos próprios dados. Para consultar posições de terceiros, confirme o plano pago e a autorização necessária antes de habilitar o painel compartilhado.
+
+1. Cada titular entra no [Passport](https://passport.pluggy.ai/) com sua própria conta, abre a Carteira e conecta a Rico Investimentos. Selecione o compartilhamento de investimentos e conclua a autorização na Rico. Confira os ativos sincronizados.
+2. Em **Acesso via API**, confirme o CPF se solicitado. Crie ou escolha um time pessoal do qual seja proprietário. Selecione a conexão da Rico, clique em **Criar acesso** e guarde o Client ID e o Client Secret em um gerenciador de senhas. O segredo aparece uma única vez.
+3. Em **Conexões na API**, quando a Rico estiver disponível, copie o **itemId** exibido abaixo da instituição. Cada titular deve ter seu próprio conjunto de três valores.
+4. Em Cloudflare → Workers & Pages → Worker do site → Settings → Variables and Secrets, cadastre os valores com o tipo **Secret**. Alternativamente, na pasta do projeto, use um comando por valor e cole o dado no prompt do Wrangler. Confira o titular antes de salvar.
+
+```sh
+npx wrangler secret put PLUGGY_CLIENT_ID_ALE
+npx wrangler secret put PLUGGY_CLIENT_SECRET_ALE
+npx wrangler secret put PLUGGY_ITEM_ALE
+
+npx wrangler secret put PLUGGY_CLIENT_ID_ANA
+npx wrangler secret put PLUGGY_CLIENT_SECRET_ANA
+npx wrangler secret put PLUGGY_ITEM_ANA
+```
+
+5. Com a versão atual publicada, abra **Investimentos → Visão geral → Radar da carteira → Atualizar carteira**. Confira cada titular e as quantidades na Rico. O botão consulta os dados disponíveis na Pluggy para ambos os titulares configurados. O filtro de proprietário controla a exibição. A consulta automática de posições ocorre a cada hora durante o agendamento do Worker.
+
+Cada titular usa autenticação independente. O radar ignora as variáveis antigas sem sufixo e bloqueia Client ID ou itemId repetido entre os titulares. Uma conexão incompleta ou indisponível não impede a consulta da outra.
+
+Na Pluggy, conecte uma conta autorizada com acesso a investimentos por titular. A conexão deve representar a posição completa desse titular. A consulta lê os dados disponíveis na instituição e atualiza apenas quantidades positivas, inteiras e recentes de ações e FIIs já cadastrados, por sigla exata e proprietário. Revise siglas ausentes, duplicadas, novas ou zeradas. Preços médios ficam no cadastro. Acesso direto à posição individual da B3 exige integração empresarial e consentimento.

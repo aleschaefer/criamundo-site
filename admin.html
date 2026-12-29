@@ -14,7 +14,7 @@
       href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="admin.css?v=35" />
+    <link rel="stylesheet" href="admin.css?v=36" />
   </head>
   <body class="admin-page is-locked">
     <main class="auth-shell" id="auth-shell">
@@ -215,6 +215,26 @@
             <div class="group-shell finance-dy-card"><p class="eyebrow">DY% FIIs (Total) - Mensal</p><small class="finance-dy-annual" id="finance-variable-current-dy-combined">DY FIIs + Ações (Total) - Mensal: —</small><strong id="finance-variable-current-dy">—</strong><small>DY FIIs mensal: rendimento mensal dos FIIs ÷ valor atual dos FIIs.</small></div>
             <div class="group-shell finance-dy-card"><p class="eyebrow">DY% Ações e FIIs (Médio) - Mensal</p><small class="finance-dy-annual" id="finance-variable-average-dy-combined">DY FIIs + Ações (Médio) - Mensal: —</small><strong id="finance-variable-average-dy">—</strong><small>DY FIIs mensal: rendimento mensal dos FIIs ÷ valor médio dos FIIs.</small></div>
           </div>
+          <section class="group-shell" id="finance-radar" aria-labelledby="finance-radar-title">
+            <div class="panel-heading">
+              <h3 id="finance-radar-title">Radar da carteira</h3>
+              <button type="button" class="button button-secondary" id="finance-radar-refresh" hidden>Atualizar carteira</button>
+            </div>
+            <p id="finance-radar-status" class="draft-note" role="status"></p>
+            <p class="draft-note">Ações e FIIs · Consulta a cada 15 min, de segunda a sexta, das 10h às 18h45 (Brasília). Alerta por e-mail para quedas de 5% ou mais em relação ao fechamento anterior, uma vez por ativo por pregão.</p>
+            <p class="draft-note">Cotações sujeitas a atraso. Proventos por unidade pagos nos últimos 12 meses para ações e último rendimento pago para FIIs. A sincronização por corretora atualiza quantidades dos ativos cadastrados com conexão autorizada.</p>
+            <details>
+              <summary id="finance-radar-quotes-title">Cotações e alertas</summary>
+              <div class="finance-table-wrap"><table>
+                <thead><tr><th>Sigla</th><th>Cotação</th><th>Variação diária</th><th>Horário de Brasília</th><th>Proventos por unidade · último pagamento</th><th>Último alerta</th></tr></thead>
+                <tbody id="finance-radar-quotes"></tbody>
+              </table></div>
+            </details>
+            <details>
+              <summary id="finance-radar-facts-title">Fatos relevantes e notícias</summary>
+              <div id="finance-radar-facts"></div>
+            </details>
+          </section>
           <div class="finance-list-filter">
             <p id="finance-filter-status" class="draft-note" role="status" aria-live="polite">Exibindo todos os tipos de ativos.</p>
             <button id="finance-filter-clear" type="button" class="button button-secondary" hidden>Mostrar todos</button>
@@ -617,7 +637,7 @@
     <script src="content.js"></script>
     <script src="data-manager.js?v=2"></script>
     <script src="admin.js?v=3"></script>
-    <script type="module" src="finance.js?v=71"></script>
+    <script type="module" src="finance.js?v=73"></script>
     <script type="module" src="credit-card.js?v=28"></script>
     <script type="module" src="monthly-expenses.js?v=25"></script>
     <script type="module" src="reminders.js?v=9"></script>

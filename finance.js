@@ -1,3 +1,4 @@
+import { renderRadar } from './finance-radar.js?v=2';
 import { validateMonitor, monitorChangePercent } from './finance-monitor.mjs?v=3';
 import { showSaleSimulation } from './finance-sale-preview.js?v=5';
 import { importMarketData } from './finance-market-import.mjs?v=4';
@@ -39,6 +40,7 @@ import { preferredSimilarAssets, similarSymbolKey, valuesForSimilarAssets } from
   let data = null;
   let busy = false;
   let generation = 0;
+  let radar = null;
   let importedAssets = [];
   let assetGroupToReopen = null;
   const undefinedAveragePriceAssetIds = new Set();
@@ -56,6 +58,7 @@ import { preferredSimilarAssets, similarSymbolKey, valuesForSimilarAssets } from
     assetForm.elements.subType.disabled = busy || !data || assetForm.elements.assetType.value === '3';
     transactionControls();
     $('#finance-refresh').disabled = busy;
+    $('#finance-radar-refresh').disabled = busy || !data || Boolean(radar?.pending);
     section.querySelectorAll('.finance-market-import, .finance-import-choice, .finance-import-button, [data-record-action], [data-finance-view], [data-filter-type], .finance-income-batch, .finance-current-price-batch, .finance-minimum-price-batch, .finance-average-price-import, #finance-filter-clear, #finance-print-pdf, #finance-assets-delete, #finance-assets-select-all, .finance-asset-select').forEach(control => { control.disabled = busy || control.dataset.locked === 'true'; });
   }
   function view(name) {
@@ -625,6 +628,7 @@ import { preferredSimilarAssets, similarSymbolKey, valuesForSimilarAssets } from
     renderMonitors();
     renderAllocation();
     const ownerAssets = data.assets.filter(asset => !selectedOwner || asset.owner === selectedOwner);
+    renderRadar(radar, ownerAssets);
     const ownerTransactions = data.transactions.filter(item => !selectedOwner || item.owner === selectedOwner);
     const overviewTotals = financeOverviewTotals(ownerAssets);
     $('#finance-total').textContent = money(overviewTotals.currentValue);
@@ -710,7 +714,7 @@ import { preferredSimilarAssets, similarSymbolKey, valuesForSimilarAssets } from
       const result = await response.json();
       if (token !== generation) return false;
       if (!response.ok) throw new Error(result.error || 'Não foi possível acessar Investimentos.');
-      data = result; render(); message(action ? 'Salvo com sucesso.' : 'Dados atualizados.');
+      data = result; render(); if (!action) loadRadar(); message(action ? 'Salvo com sucesso.' : 'Dados atualizados.');
       return true;
     } catch (error) {
       if (token === generation) message(error.message || 'Não foi possível acessar Investimentos.', true);
@@ -853,6 +857,28 @@ import { preferredSimilarAssets, similarSymbolKey, valuesForSimilarAssets } from
   });
   $('#show-finance').addEventListener('click', () => area(true));
   $('#show-content').addEventListener('click', () => area(false));
+  async function loadRadar(refresh = false) {
+    const pending = { ...radar, pending:true };
+    radar = pending;
+    controls();
+    $('#finance-radar-status').textContent = refresh ? 'Consultando o mercado…' : 'Carregando radar…';
+    try {
+      const { response, result } = await fetchJsonWithTimeout('/api/admin/finance/radar', {
+        method:refresh ? 'POST' : 'GET', cache:'no-store', credentials:'same-origin',
+        ...(refresh ? { headers:{'Content-Type':'application/json'}, body:'{}' } : {})
+      }, 45000);
+      if (radar !== pending || !data) return;
+      if (!response.ok) throw new Error(result.error);
+      radar = result;
+      if (refresh) await request();
+    } catch (error) {
+      if (radar === pending) radar = { ...pending, pending:false, error:error.message };
+    } finally {
+      if (data) renderRadar(radar, data.assets.filter(item => !selectedOwner || item.owner === selectedOwner));
+      controls();
+    }
+  }
+  $('#finance-radar-refresh').addEventListener('click', () => loadRadar(true));
   $('#finance-refresh').addEventListener('click', () => request());
   document.querySelectorAll('[data-finance-view]').forEach(button => button.addEventListener('click', () => { const target = button.dataset.financeView; if (target === 'asset' || target === 'transaction') clearEdit(target); view(target); }));
   function total(form, price, output = 'total') {
@@ -926,7 +952,7 @@ import { preferredSimilarAssets, similarSymbolKey, valuesForSimilarAssets } from
     if (await request({ type: 'asset-import', items })) { clearAssetImport(); view('overview'); message(`${items.length} ativo(s) importado(s) com sucesso.`); }
   });
   $('#logout-admin').addEventListener('click', () => {
-    generation++; busy = false; data = null; selectedAssetType = null; selectedOwner = '';
+    generation++; busy = false; data = null; radar = null; renderRadar(null, []); selectedAssetType = null; selectedOwner = '';
     undefinedAveragePriceAssetIds.clear();
     $('#finance-owner-filter').value = '';
     $('#finance-filter-status').textContent = 'Exibindo todos os tipos de ativos.';
