@@ -27,12 +27,15 @@ export function renderRadar(radar, assets) {
   else if (report?.errors?.length) notes.push(`Última sincronização com erro em ${stamp(report.now)} · ${report.errors.join(' ')}`);
   if (!config.prices && !config.owners?.length) notes.push('Radar sem fonte de dados configurada.');
   status.textContent = notes.join(' · ') || 'Aguardando a primeira sincronização.';
-  const symbols = new Set(assets.filter(a => a.assetType === 1 && [1,2].includes(a.subType) && a.quantity>0 && a.symbol)
-    .map(a => a.symbol.trim().toUpperCase()));
+  const assetsBySymbol = new Map();
+  for (const asset of assets) {
+    if (asset.assetType !== 1 || ![1,2].includes(asset.subType) || asset.quantity <= 0 || !asset.symbol) continue;
+    assetsBySymbol.set(asset.symbol.trim().toUpperCase(),asset.subType);
+  }
+  const symbols = [...assetsBySymbol.keys()];
+  const funds = symbols.filter(symbol => assetsBySymbol.get(symbol) === 2 && /^[A-Z0-9]{4}11$/.test(symbol)).sort();
   const rows = new Map(radar.rows?.map(row => [row.symbol,row]));
-  const articles = [];
-  const funds = [...symbols].filter(symbol => /^[A-Z0-9]{4}11$/.test(symbol) &&
-    assets.some(asset=>asset.subType===2 && asset.quantity>0 && asset.symbol?.trim().toUpperCase()===symbol)).sort();
+  const fundArticles = [], stockArticles = [];
   let drops = 0, rises = 0;
   for (const symbol of symbols) {
     const row = rows.get(symbol) || {};
@@ -57,15 +60,16 @@ export function renderRadar(radar, assets) {
       tr.append(cell);
     }
     quotes.append(tr);
+    const publications = assetsBySymbol.get(symbol) === 1 ? stockArticles : fundArticles;
     for (const key of ['fundReports','fundFacts']) {
-      for (const item of row[key] || []) articles.push({...item,symbol,source:'Fundos.NET · B3/CVM via Fundamentus',checked:row[key+'At']});
+      for (const item of row[key] || []) publications.push({...item,symbol,source:'Fundos.NET · B3/CVM via Fundamentus',checked:row[key+'At']});
     }
-    for (const item of row.facts || []) articles.push({...item,symbol,source:(item.category || 'CVM') + ' via Fintay',checked:row.factsAt});
-    for (const item of row.headlines || []) articles.push({...item,symbol,source:item.source + ' via Capital Agora',checked:row.headlinesAt});
-    for (const item of row.news || []) articles.push({...item,symbol,source:'Notícia · brapi',checked:row.newsAt});
+    for (const item of row.facts || []) publications.push({...item,symbol,source:(item.category || 'CVM') + ' via Fintay',checked:row.factsAt});
+    for (const item of row.headlines || []) publications.push({...item,symbol,source:item.source + ' via Capital Agora',checked:row.headlinesAt});
+    for (const item of row.news || []) publications.push({...item,symbol,source:'Notícia · brapi',checked:row.newsAt});
   }
-  byId('quotes-title').textContent = `Cotações e alertas (${symbols.size}) · ${rises} em alta ≥ 5% · ${drops} em queda ≥ 5% no pregão da consulta`;
-  byId('facts-title').textContent = `Fatos relevantes, relatórios gerenciais e notícias (${articles.length})`;
+  byId('quotes-title').textContent = `Cotações e alertas (${symbols.length}) · ${rises} em alta ≥ 5% · ${drops} em queda ≥ 5% no pregão da consulta`;
+  byId('facts-title').textContent = `Fatos relevantes, relatórios gerenciais e notícias (${fundArticles.length + stockArticles.length})`;
   const note = document.createElement('p');
   note.className = 'draft-note';
   const credit = document.createElement('a');
@@ -96,13 +100,38 @@ export function renderRadar(radar, assets) {
     }
     facts.append(directory);
   }
-  if (!articles.length) facts.append('Nenhuma publicação disponível para os ativos exibidos.');
+  if (stockArticles.length) {
+    const stocks = document.createElement('details');
+    const heading = document.createElement('summary');
+    heading.textContent = `Consultar documentos por ações (${stockArticles.length})`;
+    stocks.append(heading);
+    appendArticles(stocks,stockArticles);
+    facts.append(stocks);
+  }
+  if (!fundArticles.length && !stockArticles.length) facts.append('Nenhuma publicação disponível para os ativos exibidos.');
+  appendArticles(facts,fundArticles);
+}
+
+function summaryText(value) {
+  if (typeof value === 'string') return value.trim() === '[object Object]' ? '' : value.trim();
+  if (Array.isArray(value)) return value.map(summaryText).filter(Boolean).join(' ');
+  if (!value || typeof value !== 'object') return '';
+
+  for (const key of ['summary','resumo','text','texto','body','content','description','descricao',
+    'short_summary','abstract','highlights','key_points','bullets','pontos_chave','destaques']) {
+    const text = summaryText(value[key]);
+    if (text) return text;
+  }
+  return '';
+}
+
+function appendArticles(container,articles) {
   for (const item of articles.sort((a,b) => b.date.localeCompare(a.date))) {
     const article = document.createElement('article');
     const title = document.createElement('strong'), summary = document.createElement('p'), source = document.createElement('small');
     title.textContent = `${item.symbol} · ${item.monthly ? date(item.date).slice(3) : date(item.date)} · ${item.title}`;
-    summary.textContent = item.summary || '';
-    summary.hidden = !item.summary;
+    summary.textContent = summaryText(item.summary);
+    summary.hidden = !summary.textContent;
     source.textContent = item.source + ' · Consultado em ' + stamp(item.checked);
     article.append(title,summary,source);
     if (item.link?.startsWith('https://')) {
@@ -113,6 +142,6 @@ export function renderRadar(radar, assets) {
       link.textContent = 'Ver fonte ↗';
       article.append(' · ',link);
     }
-    facts.append(article);
+    container.append(article);
   }
 }
