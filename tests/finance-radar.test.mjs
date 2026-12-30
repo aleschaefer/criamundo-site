@@ -33,6 +33,10 @@ function setup(t, symbols) {
   const data = {prices:[], mail:[], items:[], docs:[], urls:[]};
   t.mock.method(globalThis,'fetch',async (url,opts) => {
     data.urls.push(url);
+    if (url.includes('fundamentus.com.br')) {
+      const ticker = new URL(url).searchParams.get('papel');
+      return new Response(data.pages?.[ticker] || '<h1>'+ticker+'</h1>Fatos Relevantes · Relatórios Gerenciais · Nenhum registro');
+    }
     if (opts.redirect !== 'manual') throw new TypeError('Invalid redirect value');
     if (data.redirect && url.includes('/live/quotes')) {
       return new Response(null,{status:302,headers:{Location:'https://example.org/moved'}});
@@ -146,4 +150,33 @@ test('migração 0043 mantém o envio anterior e permite a alta no mesmo dia',()
   db.exec("INSERT INTO finance_radar_alerts(symbol,trading_day,direction,message) VALUES('PETR4','2026-12-29','alta','subiu')");
   assert.equal(db.prepare("SELECT sent_at FROM finance_radar_alerts WHERE direction='queda'").get().sent_at,'enviado');
   db.close();
+});
+
+test('FIIs recebem documentos oficiais, preservando a última sincronização válida em falha', async t=>{
+  const {env,db,data} = setup(t,['MXRF11','BBAS3']);
+  data.prices = [quote('MXRF11',10),quote('BBAS3',10)];
+  const doc = (day,type,id) => `<tr><td>${day}</td><td>${type}</td><td>
+    <a href="https://fnet.bmfbovespa.com.br/fnet/publico/downloadDocumento?CodigoTipoInstituicao=1&amp;id=${id}">Download</a></td></tr>`;
+  data.pages = {MXRF11:'<h1>MXRF11</h1>Fatos Relevantes · Relatórios Gerenciais' +
+    doc('12/2026','',1) + doc('23/12/2026&nbsp; 14:30','Fato Relevante',2) +
+    doc('24/12/2026','Comunicado',3) + doc('01/2025','',4)};
+  const snapshot = () => JSON.parse(db.prepare("SELECT snapshot FROM finance_radar WHERE symbol='MXRF11'").get().snapshot);
+  const report = () => JSON.parse(db.prepare('SELECT report FROM finance_radar_status').get().report);
+  await runRadar(env,now);
+  assert.equal(report().lastSuccess,now);
+  assert.equal(snapshot().fundFacts.length,1);
+  assert.equal(snapshot().fundReports.length,1);
+  assert.ok(snapshot().fundReports[0].link.endsWith('?id=1'));
+  assert.ok(snapshot().fundFacts[0].link.endsWith('?id=2'));
+  assert.equal(data.urls.filter(url=>url.includes('fundamentus.com.br')).length,2);
+  data.pages.MXRF11 = 'indisponível';
+  await runRadar(env,now+10800000);
+  assert.equal(report().lastSuccess,now);
+  assert.ok(report().errors.some(error=>error.includes('Fundamentus')));
+  assert.equal(snapshot().fundFactsAt,now);
+  assert.equal(snapshot().fundReports.length,1);
+  data.redirect = true;
+  await runRadar(env,now+11700000);
+  assert.equal(report().lastSuccess,now);
+  assert.ok(report().errors.some(error=>error.includes('302')));
 });

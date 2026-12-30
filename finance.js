@@ -1,4 +1,4 @@
-import { renderRadar } from './finance-radar.js?v=3';
+import { renderRadar } from './finance-radar.js?v=4';
 import { validateMonitor, monitorChangePercent } from './finance-monitor.mjs?v=3';
 import { showSaleSimulation } from './finance-sale-preview.js?v=5';
 import { importMarketData } from './finance-market-import.mjs?v=4';
@@ -872,7 +872,7 @@ import { preferredSimilarAssets, similarSymbolKey, valuesForSimilarAssets } from
       radar = result;
       if (refresh) await request();
     } catch (error) {
-      if (radar === pending) radar = { ...pending, pending:false, error:error.message };
+      if (radar === pending) radar = { ...pending, pending:false, error:error.message, errorAt:Date.now() };
     } finally {
       if (data) renderRadar(radar, data.assets.filter(item => !selectedOwner || item.owner === selectedOwner));
       controls();

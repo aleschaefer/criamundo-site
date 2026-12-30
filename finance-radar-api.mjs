@@ -23,7 +23,7 @@ function instruments(assets) {
 
 async function requestProvider(url, options) {
   // O Worker precisa recusar redirecionamentos sem encaminhar credenciais.
-  const response = await fetch(url, { ...options, redirect:'manual', signal:AbortSignal.timeout(8000) });
+  const response = await fetch(url, { ...options, redirect:'manual', signal:options.signal || AbortSignal.timeout(8000) });
   if (!response.ok) throw new Error('HTTP ' + response.status);
   return response;
 }
@@ -82,6 +82,58 @@ async function readQuotes(env, batch) {
     return {symbol:q.symbol, price:q.regularMarketPrice, close:q.regularMarketPreviousClose,
       time, date:Number.isFinite(time) ? todayInSaoPaulo(new Date(time)) : null};
   });
+}
+
+// O Fundamentus indexa os documentos por sigla. Só aceitamos links oficiais do Fundos.NET.
+function fundDocuments(html, symbol, monthly, today) {
+  const plain = value => value.replace(/<[^>]*>/g,' ').replace(/&nbsp;|&#160;|\s+/gi,' ').trim();
+  const heading = monthly ? /relat[oó]rios? gerencia(?:l|is)/i : /fatos? relevantes?/i;
+  if (!new RegExp('\\b'+symbol+'\\b','i').test(html) || !heading.test(html)) throw new Error('Página não reconhecida');
+  const docs = [];
+  let recognized = false;
+  for (const [row] of html.matchAll(/<tr\b[^>]*>[\s\S]*?<\/tr>/gi)) {
+    const cells = [...row.matchAll(/<td\b[^>]*>([\s\S]*?)<\/td>/gi)].map(m=>plain(m[1]));
+    const date = monthly ? /^(\d{2})\/(\d{4})$/.exec(cells[0]) : /^(\d{2})\/(\d{2})\/(\d{4})\b/.exec(cells[0]);
+    if (!date) continue;
+    recognized = true;
+    if (!monthly && !/^fato relevante$/i.test(cells[1])) continue;
+    const href = row.match(/href\s*=\s*["'](https:\/\/fnet\.bmfbovespa\.com\.br\/fnet\/publico\/(?:download|exibir)Documento\?[^"']+)["']/i)?.[1];
+    if (!href) throw new Error('Link do Fundos.NET ausente');
+    const id = new URL(href.replaceAll('&amp;','&')).searchParams.get('id');
+    if (!/^\d+$/.test(id)) throw new Error('Documento sem identificação');
+    const day = monthly ? date[2]+'-'+date[1]+'-01' : date[3]+'-'+date[2]+'-'+date[1];
+    if (day > today || day < isoDay(new Date(Date.parse(today)-90*dayMs))) continue;
+    docs.push({date:day, monthly, title:monthly ? 'Relatório gerencial' : 'Fato relevante',
+      link:'https://fnet.bmfbovespa.com.br/fnet/publico/downloadDocumento?id='+id});
+  }
+  if (!recognized && !/nenhum (?:resultado|registro|documento)|sem (?:dados|registros|documentos)/i.test(html)) {
+    throw new Error('Tabela não reconhecida');
+  }
+  return docs.sort((a,b)=>b.date.localeCompare(a.date)).slice(0,3);
+}
+
+async function refreshFunds(symbols, snapshots, now, today, errors) {
+  // Distribui as leituras entre ciclos para limitar as chamadas por execução.
+  const due = symbols.filter(symbol => now-(snapshots.get(symbol).fundAttempt || 0)>=3*3600000)
+    .sort((a,b)=>(snapshots.get(a).fundAttempt || 0)-(snapshots.get(b).fundAttempt || 0)).slice(0,4);
+  await Promise.all(due.map(async symbol => {
+    const row = snapshots.get(symbol);
+    row.fundAttempt = now;
+    await Promise.all([false,true].map(async monthly => {
+      const key = monthly ? 'fundReports' : 'fundFacts';
+      const path = monthly ? 'fii_relatorios' : 'fii_fatos_relevantes';
+      try {
+        const response = await requestProvider('https://www.fundamentus.com.br/'+path+'.php?papel='+symbol,{signal:AbortSignal.timeout(4000)});
+        const bytes = await response.arrayBuffer();
+        const html = new TextDecoder('utf-8').decode(bytes);
+        const page = html.includes('�') ? new TextDecoder('windows-1252').decode(bytes) : html;
+        row[key] = fundDocuments(page,symbol,monthly,today);
+        row[key+'At'] = now;
+      } catch (error) {
+        errors.add('Fundamentus · ' + (monthly ? 'relatórios' : 'fatos relevantes') + ': ' + error.message);
+      }
+    }));
+  }));
 }
 
 async function refreshReports(env, symbols, snapshots, now, errors) {
@@ -255,10 +307,26 @@ export async function runRadar(env, now = Date.now(), manual = false) {
     ON CONFLICT(id) DO UPDATE SET attempted_at=excluded.attempted_at
     WHERE attempted_at <= excluded.attempted_at - 120000`).bind(now).run();
   if (!lock.meta.changes) return false;
-  const errors = new Set();
-  const today = todayInSaoPaulo(new Date(now));
   const last = await db.prepare('SELECT report FROM finance_radar_status WHERE id=1').first();
   const prior = JSON.parse(last?.report || 'null');
+  try {
+    return await syncRadar(env,now,manual,prior);
+  } catch (error) {
+    const report = {...prior, now, lastSuccess:lastSuccess(prior), errors:['Falha interna ao sincronizar a carteira.']};
+    await db.prepare('UPDATE finance_radar_status SET report=? WHERE id=1 AND attempted_at=?')
+      .bind(JSON.stringify(report),now).run();
+    throw error;
+  }
+}
+
+function lastSuccess(report) {
+  return report?.lastSuccess || (report?.errors?.length === 0 ? report.now : null);
+}
+
+async function syncRadar(env,now,manual,prior) {
+  const db = env.CONTENT_DB;
+  const errors = new Set();
+  const today = todayInSaoPaulo(new Date(now));
   let positions = prior?.positions || {};
   const checkPositions = manual || !prior?.positionsAt || now-prior.positionsAt>=3600000;
   if (connectedOwners(env).length && checkPositions) {
@@ -275,6 +343,9 @@ export async function runRadar(env, now = Date.now(), manual = false) {
     if (!snapshots.has(symbol)) snapshots.set(symbol, {});
     const row = snapshots.get(symbol);
     const since = isoDay(new Date(now-30*dayMs));
+    for (const key of ['fundReports','fundFacts']) {
+      row[key] = row[key]?.filter(item => item.date >= isoDay(new Date(now-90*dayMs)));
+    }
     row.facts = row.facts?.filter(item => item.date >= since);
     row.headlines = row.headlines?.filter(item => item.date >= since);
     row.news = row.news?.filter(item => item.date >= since);
@@ -370,7 +441,13 @@ export async function runRadar(env, now = Date.now(), manual = false) {
     for (const symbol of reports) snapshots.get(symbol).reportsAttempt = now;
   }
   if (source && quotes < symbols.length) errors.add('Cotação ausente ou antiga: ' + symbols.filter(symbol=>!fresh.has(symbol)).join(', '));
+  const funds = symbols.filter(symbol => groups.get(symbol)[0].subtype === 2 && symbol.endsWith('11'));
+  if (source) await refreshFunds(funds,snapshots,now,today,errors);
+  for (const owner of connectedOwners(env)) {
+    if (positions[owner]?.error) errors.add(owner + ' · Pluggy: ' + positions[owner].error);
+  }
   const report = {
+    lastSuccess:errors.size ? lastSuccess(prior) : now,
     now, positions, positionsAt:checkPositions ? now : prior.positionsAt,
     today, source, quotes, incomes, count:symbols.length, errors:[...errors]
   };
