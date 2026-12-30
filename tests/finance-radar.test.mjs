@@ -33,7 +33,14 @@ function setup(t, symbols) {
   const data = {prices:[], mail:[], items:[], docs:[], urls:[]};
   t.mock.method(globalThis,'fetch',async (url,opts) => {
     data.urls.push(url);
+    if (opts.redirect !== 'manual') throw new TypeError('Invalid redirect value');
+    if (data.redirect && url.includes('/live/quotes')) {
+      return new Response(null,{status:302,headers:{Location:'https://example.org/moved'}});
+    }
     if (url.includes('/live/quotes')) return Response.json({data:data.prices});
+    if (data.reportsDown && (url.includes('/disclosures') || url.includes('/api/noticias'))) {
+      return new Response(null,{status:503});
+    }
     if (url.includes('/disclosures')) return Response.json({data:{items:data.docs,has_more:false}});
     if (url.includes('/api/noticias')) return Response.json({itens:data.items});
     if (url.includes('api.resend.com')) {
@@ -46,6 +53,51 @@ function setup(t, symbols) {
 }
 const quote = (ticker,price,previous_close=10,session_date='2026-12-29') => ({
   ticker,price,previous_close,currency:'BRL',session_date,as_of:new Date(now).toISOString()
+});
+
+test('Worker consulta 37 ativos em dois lotes e busca comunicados e notícias', async t=>{
+  const symbols = Array.from({length:37},(_,i)=>'AT' + String(i).padStart(2,'0') + (i%2 ? '11' : '3'));
+  const {env,db,data} = setup(t,symbols);
+  data.prices = symbols.map(symbol=>quote(symbol,10));
+  await runRadar(env,now);
+  const report = JSON.parse(db.prepare('SELECT report FROM finance_radar_status').get().report);
+  assert.deepEqual(report.errors,[]);
+  assert.equal(report.quotes,37);
+  const batches = data.urls.filter(url=>url.includes('/live/quotes')).map(url=>new URL(url).searchParams.get('tickers').split(','));
+  assert.deepEqual(batches.map(batch=>batch.length),[20,17]);
+  assert.deepEqual(batches.flat().sort(),symbols.sort());
+  assert.ok(data.urls.some(url=>url.includes('/disclosures')));
+  assert.ok(data.urls.some(url=>url.includes('/api/noticias')));
+});
+
+test('atualização manual repete a consulta de publicações após falha sem aguardar uma hora',async t=>{
+  const {env,data,db} = setup(t,['BBAS3']);
+  data.prices = [quote('BBAS3',10)];
+  await runRadar(env,now);
+  data.reportsDown = true;
+  await runRadar(env,now+3600000);
+  data.reportsDown = false;
+  const retry = now+3600000+121000;
+  await runRadar(env,retry,true);
+  const row = JSON.parse(db.prepare('SELECT snapshot FROM finance_radar').get().snapshot);
+  assert.equal(row.factsAt,retry);
+  assert.equal(row.headlinesAt,retry);
+});
+
+test('recusa redirecionamento da fonte sem repassar a chave e recupera no ciclo seguinte', async t=>{
+  const {env,db,data} = setup(t,['BBAS3']);
+  data.redirect = true;
+  data.prices = [quote('BBAS3',11)];
+  await runRadar(env,now);
+  const report = () => JSON.parse(db.prepare('SELECT report FROM finance_radar_status').get().report);
+  assert.equal(report().quotes,0);
+  assert.ok(report().errors.some(msg=>msg.includes('302')));
+  assert.equal(data.mail.length,0);
+  assert.equal(data.urls.some(url=>url.includes('example.org')),false);
+  data.redirect = false;
+  await runRadar(env,now+900000);
+  assert.equal(report().quotes,1);
+  assert.equal(data.mail.length,1);
 });
 
 test('alerta no limite de ±5% uma vez por direção, sigla e pregão', async t=>{

@@ -21,9 +21,15 @@ function instruments(assets) {
   return groups;
 }
 
-async function getJson(url, headers) {
-  const response = await fetch(url, { headers, redirect:'error', signal:AbortSignal.timeout(8000) });
+async function requestProvider(url, options) {
+  // O Worker precisa recusar redirecionamentos sem encaminhar credenciais.
+  const response = await fetch(url, { ...options, redirect:'manual', signal:AbortSignal.timeout(8000) });
   if (!response.ok) throw new Error('HTTP ' + response.status);
+  return response;
+}
+
+async function getJson(url, headers) {
+  const response = await requestProvider(url, { headers });
   return response.json();
 }
 
@@ -138,14 +144,13 @@ async function sendAlerts(env, today) {
   const db = env.CONTENT_DB;
   const pending = await db.prepare('SELECT symbol,message,direction FROM finance_radar_alerts WHERE trading_day=? AND sent_at IS NULL ORDER BY symbol').bind(today).all();
   for (const {symbol,message,direction} of pending.results) {
-    const response = await fetch('https://api.resend.com/emails', {
-      method:'POST', signal:AbortSignal.timeout(8000),
+    await requestProvider('https://api.resend.com/emails', {
+      method:'POST',
       headers:{ Authorization:'Bearer ' + env.RESEND_API_KEY, 'Content-Type':'application/json',
         'Idempotency-Key':`${direction}-${today}-${symbol}` },
       body:JSON.stringify({from:env.AUTH_EMAIL_FROM || 'onboarding@resend.dev', to:[env.FINANCE_ALERT_EMAIL || AUTH_EMAIL],
         subject:`Alerta de ${direction} de 5% ou mais · ${symbol} · ${today}`, text:message})
     });
-    if (!response.ok) throw new Error('HTTP ' + response.status);
     await db.prepare('UPDATE finance_radar_alerts SET sent_at=? WHERE symbol=? AND trading_day=? AND direction=?').bind(new Date().toISOString(),symbol,today,direction).run();
   }
 }
@@ -165,11 +170,10 @@ export function connectedOwners(env) {
 }
 
 async function syncOwner(db, owner, {clientId,clientSecret,itemId}, assets, now) {
-  const response = await fetch('https://api.pluggy.ai/auth', {
-    method:'POST', headers:{'Content-Type':'application/json'}, redirect:'error', signal:AbortSignal.timeout(8000),
+  const response = await requestProvider('https://api.pluggy.ai/auth', {
+    method:'POST', headers:{'Content-Type':'application/json'},
     body:JSON.stringify({clientId,clientSecret})
   });
-  if (!response.ok) throw new Error('HTTP ' + response.status);
   const {apiKey} = await response.json();
   if (!apiKey) throw new Error('Credencial inválida');
   const positions = new Map();
@@ -355,7 +359,12 @@ export async function runRadar(env, now = Date.now(), manual = false) {
   }
   const stale = symbols.filter(symbol => fresh.has(symbol) && snapshots.get(symbol).date !== today);
   if (stale.length) errors.add('Pregão anterior, sem alerta hoje: ' + stale.join(', '));
-  const reports = symbols.filter(symbol => now-(snapshots.get(symbol).reportsAttempt || 0)>=3600000);
+  const reports = symbols.filter(symbol => {
+    const row = snapshots.get(symbol);
+    const attempt = row.reportsAttempt || 0;
+    const failed = row.headlinesAt !== attempt || (env.FINTAY_API_KEY && row.factsAt !== attempt);
+    return (manual && failed) || now-attempt>=3600000;
+  });
   if (reports.length && source) {
     await refreshReports(env,reports,snapshots,now,errors);
     for (const symbol of reports) snapshots.get(symbol).reportsAttempt = now;
