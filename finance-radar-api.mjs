@@ -49,28 +49,73 @@ function safeLink(link) {
   } catch { return null; }
 }
 
+// Com as duas chaves, evita consumir a cota da brapi em rotas pagas.
+function useBrapi(env) {
+  return Boolean(env.BRAPI_TOKEN && (!env.FINTAY_API_KEY || env.BRAPI_PAID === 'true'));
+}
+
+async function readQuotes(env, batch) {
+  if (env.FINTAY_API_KEY) {
+    const data = await getJson('https://api.fintay.com.br/v1/live/quotes?tickers=' + batch.join(','),
+      {'X-API-Key':env.FINTAY_API_KEY});
+    if (!Array.isArray(data.data)) throw new Error('Resposta inválida');
+    const prices = [];
+    for (const q of data.data) {
+      const date = q?.session_date;
+      if (q?.currency !== 'BRL' || !/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
+      const time = Date.parse(q.as_of);
+      if (!Number.isFinite(time) || todayInSaoPaulo(new Date(time)) < date) continue;
+      prices.push({symbol:q.ticker, price:q.price, close:q.previous_close, time, date});
+    }
+    return prices;
+  }
+  const result = await getJson('https://brapi.dev/api/quote/' + batch.join(','),
+    {Authorization:'Bearer ' + env.BRAPI_TOKEN});
+  return result.results.filter(q => q?.currency === 'BRL').map(q => {
+    const time = Date.parse(q.regularMarketTime);
+    return {symbol:q.symbol, price:q.regularMarketPrice, close:q.regularMarketPreviousClose,
+      time, date:Number.isFinite(time) ? todayInSaoPaulo(new Date(time)) : null};
+  });
+}
+
 async function refreshReports(env, symbols, snapshots, now, errors) {
   const since = isoDay(new Date(now - 30 * dayMs));
   if (env.FINTAY_API_KEY) {
     try {
       const docs = [];
-      for (let page=1; page<=8; page++) {
-        const result = await getJson(`https://api.fintay.com.br/v1/disclosures?since=${since}&per_page=200&page=${page}`, {'X-API-Key':env.FINTAY_API_KEY});
+      for (let page=1; page<=6; page++) {
+        const result = await getJson(`https://api.fintay.com.br/v1/disclosures?min_materiality=2&since=${since}&per_page=200&page=${page}`, {'X-API-Key':env.FINTAY_API_KEY});
         if (!Array.isArray(result.data?.items)) throw new Error('Resposta inválida');
         docs.push(...result.data.items.filter(doc => doc.delivered_on && doc.delivered_on >= since));
-        if (!result.data.has_more) break;
-        if (page === 8) errors.add('CVM: cobertura parcial');
+        if (!result.data.has_more && page*200 >= (result.data.total || 0)) break;
+        if (page === 6) errors.add('CVM: cobertura parcial');
       }
       for (const symbol of symbols) {
         const row = snapshots.get(symbol);
-        row.facts = docs.filter(doc => doc.tickers?.includes(symbol) && /^fato relevante$/i.test(doc.category))
-          .map(doc => ({ date:doc.delivered_on, title:doc.subject || doc.company_name, summary:doc.summary, link:safeLink(doc.link) }))
+        row.facts = docs.filter(doc => doc.tickers?.includes(symbol) && (/^fato relevante$/i.test(doc.category) || doc.materiality >= 2))
+          .map(doc => ({ date:doc.delivered_on, title:doc.subject || doc.company_name, category:doc.category, summary:doc.summary, link:safeLink(doc.link) }))
           .sort((a,b) => b.date.localeCompare(a.date)).slice(0,5);
         row.factsAt = now;
       }
     } catch (error) { errors.add('CVM via Fintay: ' + error.message); }
   }
-  if (!env.BRAPI_TOKEN) return;
+  try {
+    // A consulta é geral. O filtro por carteira fica no Worker.
+    const feed = await getJson('https://capitalagora.com.br/api/noticias?limite=100');
+    if (!Array.isArray(feed.itens)) throw new Error('Resposta inválida');
+    for (const symbol of symbols) {
+      const row = snapshots.get(symbol);
+      const recent = feed.itens.filter(item => Array.isArray(item.tickers) && item.tickers.includes(symbol) && item.titulo &&
+        safeLink(item.url) && Date.parse(item.publicado) <= now && Date.parse(item.publicado) >= now - 30*dayMs)
+        .map(item => ({ date:todayInSaoPaulo(new Date(item.publicado)), title:item.titulo,
+          link:safeLink(item.url), source:item.veiculo || 'Notícia' }));
+      const articles = [...recent, ...(row.headlines || [])];
+      row.headlines = articles.filter((article,index) => articles.findIndex(a=>a.link===article.link) === index)
+        .sort((a,b)=>b.date.localeCompare(a.date)).slice(0,5);
+      row.headlinesAt = now;
+    }
+  } catch (error) { errors.add('Notícias via Capital Agora: ' + error.message); }
+  if (!useBrapi(env) || env.BRAPI_NEWS === 'false') return;
   const headers = {Authorization:'Bearer ' + env.BRAPI_TOKEN};
   for (let i=0; i<symbols.length; i+=20) {
     const batch = symbols.slice(i,i+20);
@@ -91,17 +136,17 @@ async function refreshReports(env, symbols, snapshots, now, errors) {
 
 async function sendAlerts(env, today) {
   const db = env.CONTENT_DB;
-  const pending = await db.prepare('SELECT symbol,message FROM finance_radar_alerts WHERE trading_day=? AND sent_at IS NULL ORDER BY symbol').bind(today).all();
-  for (const {symbol,message} of pending.results) {
+  const pending = await db.prepare('SELECT symbol,message,direction FROM finance_radar_alerts WHERE trading_day=? AND sent_at IS NULL ORDER BY symbol').bind(today).all();
+  for (const {symbol,message,direction} of pending.results) {
     const response = await fetch('https://api.resend.com/emails', {
       method:'POST', signal:AbortSignal.timeout(8000),
       headers:{ Authorization:'Bearer ' + env.RESEND_API_KEY, 'Content-Type':'application/json',
-        'Idempotency-Key':`queda-${today}-${symbol}` },
+        'Idempotency-Key':`${direction}-${today}-${symbol}` },
       body:JSON.stringify({from:env.AUTH_EMAIL_FROM || 'onboarding@resend.dev', to:[env.FINANCE_ALERT_EMAIL || AUTH_EMAIL],
-        subject:`Alerta de queda de 5% ou mais · ${symbol} · ${today}`, text:message})
+        subject:`Alerta de ${direction} de 5% ou mais · ${symbol} · ${today}`, text:message})
     });
     if (!response.ok) throw new Error('HTTP ' + response.status);
-    await db.prepare('UPDATE finance_radar_alerts SET sent_at=? WHERE symbol=? AND trading_day=?').bind(new Date().toISOString(),symbol,today).run();
+    await db.prepare('UPDATE finance_radar_alerts SET sent_at=? WHERE symbol=? AND trading_day=? AND direction=?').bind(new Date().toISOString(),symbol,today,direction).run();
   }
 }
 
@@ -227,36 +272,46 @@ export async function runRadar(env, now = Date.now(), manual = false) {
     const row = snapshots.get(symbol);
     const since = isoDay(new Date(now-30*dayMs));
     row.facts = row.facts?.filter(item => item.date >= since);
+    row.headlines = row.headlines?.filter(item => item.date >= since);
     row.news = row.news?.filter(item => item.date >= since);
   }
   const fresh = new Set();
   const changes = [];
-  let quotes = 0, incomes = 0;
-  const headers = {Authorization:'Bearer ' + env.BRAPI_TOKEN};
-  if (env.BRAPI_TOKEN) {
-    for (let i=0; i<symbols.length; i+=10) {
-      const batch = symbols.slice(i,i+10);
-      try {
-        const result = await getJson('https://brapi.dev/api/quote/' + batch.join(','),headers);
-        for (const symbol of batch) {
-          const quote = result.results.find(q => q.symbol === symbol);
-          const price = quote?.regularMarketPrice, close = quote?.regularMarketPreviousClose;
-          if (quote?.currency !== 'BRL') continue;
-          const time = Date.parse(quote?.regularMarketTime);
-          const row = snapshots.get(symbol);
-          if (!validPrice(price) || price < 0.01 || !Number.isFinite(time) || time > now + 60000 || now-time > 5*dayMs || time < (row.time || 0)) continue;
-          const change = validPrice(close) && close >= 0.01 ? (price-close)/close*100 : null;
-          const date = todayInSaoPaulo(new Date(time));
-          Object.assign(row,{ price, time, change, date });
-          fresh.add(symbol);
-          quotes++;
-          if (date === today && change !== null && Math.round(price*100)*100 <= Math.round(close*100)*95) {
-            const message = `${symbol} caiu ${Math.abs(change).toFixed(2).replace('.',',')}% em relação ao fechamento anterior de ${brl(close)}. Cotação de ${brl(price)} em ${new Date(time).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'})} (Brasília). Fonte: brapi. A cotação pode ter atraso.`;
-            changes.push(db.prepare('INSERT OR IGNORE INTO finance_radar_alerts(symbol,trading_day,message) VALUES(?,?,?)').bind(symbol,date,message));
-          }
-        }
-      } catch (error) { errors.add('Cotações: ' + error.message); }
+  let incomes = 0;
+  const brapi = useBrapi(env);
+  const source = env.FINTAY_API_KEY ? 'Fintay' : env.BRAPI_TOKEN ? 'brapi' : null;
+  const batchSize = env.FINTAY_API_KEY ? 20 : 10;
+  for (let i=0; source && i<symbols.length; i+=batchSize) {
+    const batch = symbols.slice(i,i+batchSize);
+    try {
+      const prices = await readQuotes(env,batch);
+      for (const {symbol,price,close,time,date} of prices) {
+        if (!batch.includes(symbol) || fresh.has(symbol)) continue;
+        const row = snapshots.get(symbol);
+        if (!validPrice(price) || price < 0.01 || !Number.isFinite(time) || time > now + 60000 ||
+            now-time > 5*dayMs || time < (row.time || 0) || !date || date > today ||
+            date < (row.date || '') || date < isoDay(new Date(now-5*dayMs))) continue;
+        const change = validPrice(close) && close >= 0.01 ?
+          (Math.round(price*100)-Math.round(close*100))*100/Math.round(close*100) : null;
+        Object.assign(row,{ price, time, change, date, source, close:change === null ? null : close });
+        fresh.add(symbol);
+        if (date !== today || change === null || Math.abs(change) < 5) continue;
+        const direction = change > 0 ? 'alta' : 'queda';
+        const variation = Math.abs(change).toFixed(2).replace('.',',');
+        const message = `${symbol} ${change > 0 ? 'subiu' : 'caiu'} ${variation}% em relação ao fechamento anterior de ${brl(close)}. Cotação de ${brl(price)} em ${new Date(time).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'})} (Brasília). Fonte: ${source}. A cotação pode ter atraso.`;
+        changes.push(db.prepare('INSERT OR IGNORE INTO finance_radar_alerts(symbol,trading_day,direction,message) VALUES(?,?,?,?)')
+          .bind(symbol,date,direction,message));
+      }
+    } catch (error) {
+      const reason = error.message === 'HTTP 403' ? 'HTTP 403. Verifique a confirmação da conta e o acesso às cotações do pregão.' : error.message;
+      errors.add('Cotações via ' + source + ': ' + reason);
     }
+  }
+  const quotes = fresh.size;
+  const missingClose = symbols.filter(symbol => fresh.has(symbol) && snapshots.get(symbol).change == null);
+  if (missingClose.length) errors.add('Sem fechamento anterior para alertas: ' + missingClose.join(', '));
+  if (brapi) {
+    const headers = {Authorization:'Bearer ' + env.BRAPI_TOKEN};
     for (const subtype of [1,2]) {
       const pending = symbols.filter(symbol => groups.get(symbol)[0].subtype === subtype &&
         snapshots.get(symbol).incomeChecked !== today);
@@ -295,18 +350,20 @@ export async function runRadar(env, now = Date.now(), manual = false) {
     }
   }
   if (changes.length) await db.batch(changes);
-  if (env.RESEND_API_KEY && env.BRAPI_TOKEN) {
+  if (env.RESEND_API_KEY && source) {
     try { await sendAlerts(env,today); } catch (error) { errors.add('Envio de alerta: ' + error.message); }
   }
+  const stale = symbols.filter(symbol => fresh.has(symbol) && snapshots.get(symbol).date !== today);
+  if (stale.length) errors.add('Pregão anterior, sem alerta hoje: ' + stale.join(', '));
   const reports = symbols.filter(symbol => now-(snapshots.get(symbol).reportsAttempt || 0)>=3600000);
-  if (reports.length) {
+  if (reports.length && source) {
     await refreshReports(env,reports,snapshots,now,errors);
     for (const symbol of reports) snapshots.get(symbol).reportsAttempt = now;
   }
-  if (env.BRAPI_TOKEN && quotes < symbols.length) errors.add('Cotação ausente ou antiga: ' + symbols.filter(symbol=>!fresh.has(symbol)).join(', '));
+  if (source && quotes < symbols.length) errors.add('Cotação ausente ou antiga: ' + symbols.filter(symbol=>!fresh.has(symbol)).join(', '));
   const report = {
     now, positions, positionsAt:checkPositions ? now : prior.positionsAt,
-    quotes, incomes, count:symbols.length, errors:[...errors]
+    today, source, quotes, incomes, count:symbols.length, errors:[...errors]
   };
   await db.batch([
     ...symbols.map(symbol => db.prepare('INSERT OR REPLACE INTO finance_radar(symbol,snapshot) VALUES(?,?)').bind(symbol,JSON.stringify(snapshots.get(symbol)))),
@@ -322,7 +379,7 @@ export async function handleRadar(request, env) {
   if (!['GET','POST'].includes(request.method)) return reply({error:'Método inválido.'},405);
   const config = {
     owners:connectedOwners(env),
-    prices:Boolean(env.BRAPI_TOKEN), disclosures:Boolean(env.FINTAY_API_KEY), email:Boolean(env.RESEND_API_KEY)};
+    prices:Boolean(env.FINTAY_API_KEY || env.BRAPI_TOKEN), brapi:useBrapi(env), disclosures:Boolean(env.FINTAY_API_KEY), email:Boolean(env.RESEND_API_KEY)};
   if (!config.owners.length && !config.prices && !config.disclosures) return reply({config,rows:[]});
   try {
     if (request.method === 'POST') {
@@ -332,12 +389,12 @@ export async function handleRadar(request, env) {
     const [status,rows,alerts] = await env.CONTENT_DB.batch([
       env.CONTENT_DB.prepare('SELECT report FROM finance_radar_status WHERE id=1'),
       env.CONTENT_DB.prepare('SELECT symbol,snapshot FROM finance_radar'),
-      env.CONTENT_DB.prepare('SELECT symbol,trading_day,sent_at FROM finance_radar_alerts ORDER BY trading_day DESC')
+      env.CONTENT_DB.prepare('SELECT symbol,trading_day,direction,sent_at FROM finance_radar_alerts ORDER BY trading_day DESC, sent_at DESC')
     ]);
     return reply({config,report:JSON.parse(status.results[0]?.report || 'null'),
       rows:rows.results.map(row=>({symbol:row.symbol,...JSON.parse(row.snapshot)})),alerts:alerts.results});
   } catch (error) {
     console.error('Radar de investimentos',error.message);
-    return reply({error:'Radar indisponível. Confira a migração 0042 e a configuração do Worker.'},503);
+    return reply({error:'Radar indisponível. Confira a migração 0043 e a configuração do Worker.'},503);
   }
 }

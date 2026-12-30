@@ -1,4 +1,4 @@
-import { renderRadar } from './finance-radar.js?v=2';
+import { renderRadar } from './finance-radar.js?v=3';
 import { validateMonitor, monitorChangePercent } from './finance-monitor.mjs?v=3';
 import { showSaleSimulation } from './finance-sale-preview.js?v=5';
 import { importMarketData } from './finance-market-import.mjs?v=4';

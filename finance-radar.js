@@ -40,11 +40,12 @@ export function renderRadar(radar, assets) {
     notes.push(`${owner} · Pluggy em ${stamp(position.now)} · ${position.found} siglas reconhecidas, ${position.updated} quantidades alteradas.` +
       (position.skipped.length ? ' Conferir: ' + position.skipped.join(', ') + '.' : ''));
   }
-  if (!config.prices) notes.push('Configure BRAPI_TOKEN para cotações, proventos e notícias.');
-  if (!config.disclosures) notes.push('Configure FINTAY_API_KEY para fatos relevantes da CVM.');
-  if (!config.email || !config.prices) notes.push('Alertas inativos. É preciso configurar brapi e Resend.');
+  if (!config.prices) notes.push('Configure FINTAY_API_KEY para cotações e alertas.');
+  else if (!config.disclosures) notes.push('Configure FINTAY_API_KEY para comunicados da CVM.');
+  if (!config.email) notes.push('Configure o Resend para receber alertas por e-mail.');
   if (report) {
-    notes.push(`Última consulta da carteira em ${stamp(report.now)} · ${report.quotes}/${report.count} cotações e ${report.incomes}/${report.count} proventos confirmados na data da consulta pela brapi.`);
+    notes.push(`Última consulta em ${stamp(report.now)} · ${report.quotes}/${report.count} cotações${report.source ? ' via ' + report.source : ''}.`);
+    if (config.brapi) notes.push(`${report.incomes}/${report.count} proventos consultados via brapi.`);
     notes.push(...report.errors);
   } else if (config.prices || config.disclosures || config.owners.length) notes.push('Aguardando a primeira consulta.');
   if (radar.error) notes.unshift(radar.error);
@@ -54,39 +55,53 @@ export function renderRadar(radar, assets) {
     .map(a => a.symbol.trim().toUpperCase()));
   const rows = new Map(radar.rows?.map(row => [row.symbol,row]));
   const articles = [];
-  let drops = 0;
+  let drops = 0, rises = 0;
   for (const symbol of symbols) {
     const row = rows.get(symbol) || {};
-    const alert = radar.alerts?.find(item => item.symbol === symbol);
+    const alerts = radar.alerts?.filter(item => item.symbol === symbol) || [];
+    const last = alerts.filter(item => item.trading_day === alerts[0].trading_day)
+      .map(item => (item.direction === 'alta' ? 'Alta' : 'Queda') + (item.sent_at ? ' enviada' : ' pendente'));
     const tr = document.createElement('tr');
-    if (row.change <= -5) {
+    const current = row.date && row.date === report?.today;
+    if (current && row.change >= 5) {
+      tr.className = 'finance-radar-rise';
+      rises++;
+    } else if (current && row.change <= -5) {
       tr.className = 'finance-radar-drop';
       drops++;
     }
-    const values = [symbol, row.price ? money.format(row.price) : '—',
-      row.change == null ? '—' : percent.format(row.change/100), stamp(row.time),
-      row.income ? unitIncome.format(row.income.value) + ' · ' + date(row.income.date) : '—', alert ? date(alert.trading_day) + (alert.sent_at ? ' · Enviado' : ' · Pendente') : '—'];
+    const values = [symbol, row.price ? money.format(row.price) : '—', row.close ? money.format(row.close) : '—',
+      row.change == null ? '—' : percent.format(row.change/100), row.date && row.date !== report?.today ? 'Pregão de ' + date(row.date) : stamp(row.time),
+      row.income ? unitIncome.format(row.income.value) + ' · ' + date(row.income.date) : '—', last.length ? date(alerts[0].trading_day) + ' · ' + last.join(' · ') : '—'];
     for (const value of values) {
       const cell = document.createElement('td');
       cell.textContent = value;
       tr.append(cell);
     }
     quotes.append(tr);
-    for (const item of row.facts || []) articles.push({...item,symbol,source:'CVM via Fintay',checked:row.factsAt});
+    for (const item of row.facts || []) articles.push({...item,symbol,source:(item.category || 'CVM') + ' via Fintay',checked:row.factsAt});
+    for (const item of row.headlines || []) articles.push({...item,symbol,source:item.source + ' via Capital Agora',checked:row.headlinesAt});
     for (const item of row.news || []) articles.push({...item,symbol,source:'Notícia · brapi',checked:row.newsAt});
   }
-  byId('quotes-title').textContent = `Cotações e alertas (${symbols.size}) · ${drops} com queda de 5% ou mais na última cotação`;
+  byId('quotes-title').textContent = `Cotações e alertas (${symbols.size}) · ${rises} em alta ≥ 5% · ${drops} em queda ≥ 5% no pregão da consulta`;
   byId('facts-title').textContent = `Fatos relevantes e notícias (${articles.length})`;
   const note = document.createElement('p');
   note.className = 'draft-note';
-  note.textContent = 'Fatos relevantes de companhias abertas nos últimos 30 dias, conforme cobertura da CVM via Fintay. Notícias de ações e FIIs com resumo por IA via brapi. Consulte a fonte original.';
+  const credit = document.createElement('a');
+  credit.href = 'https://capitalagora.com.br/';
+  credit.textContent = 'Capital Agora';
+  credit.target = '_blank';
+  credit.rel = 'noopener noreferrer';
+  note.textContent = 'Últimos 30 dias · Comunicados da CVM via Fintay e notícias via ';
+  note.append(credit, '. A cobertura varia por ativo.');
   facts.append(note);
   if (!articles.length) facts.append('Nenhuma publicação disponível para os ativos exibidos.');
   for (const item of articles.sort((a,b) => b.date.localeCompare(a.date))) {
     const article = document.createElement('article');
     const title = document.createElement('strong'), summary = document.createElement('p'), source = document.createElement('small');
     title.textContent = `${item.symbol} · ${date(item.date)} · ${item.title}`;
-    summary.textContent = item.summary || 'Resumo indisponível.';
+    summary.textContent = item.summary || '';
+    summary.hidden = !item.summary;
     source.textContent = item.source + ' · Consultado em ' + stamp(item.checked);
     article.append(title,summary,source);
     if (item.link?.startsWith('https://')) {

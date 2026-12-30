@@ -558,24 +558,25 @@ npx wrangler d1 execute criamundo-content --remote --file=migrations/0041_monthl
 Os valores atuais são preservados como padrão recorrente. Uma alteração feita em
 **Gerenciar Gastos** passa a valer somente para o mês e o ano selecionados.
 
-### Radar da carteira (0042)
+### Radar da carteira (0042 e 0043)
 
-Para bancos existentes, aplique a migração uma vez antes de publicar. Em banco novo, schema.sql já inclui as tabelas.
+Em banco existente, aplique a 0042 se ainda faltar e depois a 0043 uma única vez antes de publicar. Em banco novo, schema.sql já inclui as tabelas.
 
 ```sh
 npx wrangler d1 execute criamundo-content --remote --file=migrations/0042_finance_radar.sql
+npx wrangler d1 execute criamundo-content --remote --file=migrations/0043_finance_radar_directions.sql
 ```
 
 Cadastre os segredos no Worker correspondente. Use o painel Cloudflare ou os comandos interativos abaixo, apenas para os serviços contratados. Mantenha as chaves fora do repositório.
 
 ```sh
-npx wrangler secret put BRAPI_TOKEN
 npx wrangler secret put FINTAY_API_KEY
 ```
 
-- brapi.dev precisa de acesso às cotações em lotes de 10, dividendos v2 de ações e FIIs e notícias de empresas (Pro). Confira o atraso e os limites do plano. O Worker consulta preços a cada 15 minutos, proventos diariamente e publicações a cada hora. A brapi recebe as siglas em carteira. Os cálculos usam dividendos e JCP pagos nos últimos 12 meses para ações e último rendimento pago para FIIs. Na ausência de dados válidos, conserva os valores cadastrados.
-- A API de comunicados da CVM via Fintay traz até cinco fatos relevantes recentes por sigla de companhia aberta. A consulta cobre até oito páginas de 200 documentos dos últimos 30 dias. O painel indica cobertura parcial quando necessário. Os resumos dependem da fonte. Notícias da brapi complementam a cobertura de ações e FIIs.
-- Alertas de queda de pelo menos 5% em relação ao fechamento anterior usam RESEND_API_KEY e AUTH_EMAIL_FROM. O destinatário padrão é o e-mail de autenticação. FINANCE_ALERT_EMAIL permite substituí-lo. A chave de idempotência usa sigla e data do pregão. Em falha, o próximo ciclo tenta novamente no mesmo dia.
+- FINTAY_API_KEY é a chave para cotações e comunicados. Confira em /v1/live/quotes se seu plano cobre as siglas de ações e FIIs. O Worker envia lotes de até 20 siglas a cada 15 minutos. Com 40 siglas e 22 dias úteis, são 1.584 consultas automáticas de preços. Cada consulta manual também consome cota. Falhas e siglas ausentes aparecem no painel.
+- A cada hora, o Worker consulta até seis páginas de 200 comunicados da CVM via Fintay (relevância 2 ou 3) e as últimas 100 notícias do Capital Agora (https://capitalagora.com.br/api). Filtra as publicações por sigla, guarda até cinco de cada fonte por ativo por até 30 dias e exibe o link original quando disponível. A cobertura depende dos documentos indexados e das siglas marcadas pelos veículos.
+- Alertas de alta ou queda de pelo menos 5% em relação ao fechamento anterior usam RESEND_API_KEY e AUTH_EMAIL_FROM. O destinatário padrão é o e-mail de autenticação. FINANCE_ALERT_EMAIL permite substituí-lo. A chave de idempotência usa direção, data do pregão e sigla. Em falha, o próximo ciclo tenta novamente no mesmo dia. Só há disparo para cotações do pregão de hoje. Oscilações entre leituras podem passar despercebidas.
+- A brapi é opcional. Com Fintay configurada, o Worker só usa BRAPI_TOKEN para proventos e notícias se BRAPI_PAID=true. Para desativar apenas as notícias Pro, defina BRAPI_NEWS=false. Sem Fintay, o modo legado com BRAPI_TOKEN consulta também preços em lotes de dez. Os valores cadastrados são preservados sem dados válidos.
 - Publique o Worker com o agendamento de wrangler.jsonc. Em Investimentos → Visão geral → Radar da carteira, confira a última consulta e as pendências. Atualizar carteira executa uma consulta imediata com intervalo mínimo de dois minutos. O cron roda de segunda a sexta das 10h às 18h45 em Brasília, inclusive com o painel fechado.
 
 #### Rico via Pluggy Passport — Ale e Ana

@@ -677,5 +677,6 @@ input[readonly] { color: var(--gold); background: var(--gold-soft); }
 #finance-radar article p { margin: 6px 0; }
 #finance-radar article small { color: var(--muted); }
 #finance-radar a { color: var(--gold); text-decoration: underline; }
+#finance-radar .finance-radar-rise td { color: #74d2ac; font-weight: 700; }
 #finance-radar .finance-radar-drop td { color: var(--danger, #ef7b72); font-weight: 700; }
 @media print { body.finance-printing #finance-radar { display: none; } }

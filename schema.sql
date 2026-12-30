@@ -306,7 +306,8 @@ CREATE TABLE IF NOT EXISTS finance_radar_alerts (
   trading_day TEXT NOT NULL,
   message TEXT NOT NULL,
   sent_at TEXT,
-  PRIMARY KEY (symbol, trading_day)
+  direction TEXT NOT NULL DEFAULT 'queda' CHECK(direction IN ('alta','queda')),
+  PRIMARY KEY (symbol, trading_day, direction)
 );
 CREATE TABLE IF NOT EXISTS finance_radar_status (
   id INTEGER PRIMARY KEY CHECK(id=1),
