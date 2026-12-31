@@ -2,7 +2,7 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "criamundo-site",
   "main": "./worker.js",
-  "triggers": { "crons": ["*/15 13-21 * * 1-5"] },
+  "triggers": { "crons": ["0 13-21 * * 1-5"] },
   "compatibility_date": "2026-05-24",
   "assets": {
     "directory": ".",

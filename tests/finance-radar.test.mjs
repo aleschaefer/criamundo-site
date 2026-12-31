@@ -108,6 +108,37 @@ test('recusa redirecionamento da fonte sem repassar a chave e recupera no ciclo 
   assert.equal(data.mail.length,1);
 });
 
+test('a referência dos alertas fica fixa no pregão e muda apenas com a nova sessão', async t=>{
+  const {env,db,data} = setup(t,['PETR4']);
+  const snapshot = () => JSON.parse(db.prepare('SELECT snapshot FROM finance_radar').get().snapshot);
+  const hour = 3600000;
+  data.prices = [quote('PETR4',10.40,10)];
+  await runRadar(env,now);
+  data.prices = [quote('PETR4',10.50,10.40)];
+  await runRadar(env,now+hour);
+  assert.equal(snapshot().close,10);
+  assert.equal(snapshot().change,5);
+  assert.equal(data.mail.length,1);
+  assert.match(data.mail[0].text,/fechamento anterior de R\$\s*10,00/);
+  data.prices = [quote('PETR4',10.20,null)];
+  await runRadar(env,now+2*hour,true);
+  assert.equal(snapshot().close,10);
+  assert.equal(snapshot().change,2);
+
+  const next = 24*hour;
+  const nextQuote = close => ({...quote('PETR4',11,close,'2026-12-30'),as_of:new Date(now+next).toISOString()});
+  data.prices = [nextQuote(null)];
+  await runRadar(env,now+next);
+  assert.equal(snapshot().close,null);
+  assert.equal(snapshot().change,null);
+  assert.equal(data.mail.length,1);
+  data.prices = [nextQuote(11)];
+  await runRadar(env,now+next+hour);
+  assert.equal(snapshot().close,11);
+  assert.equal(snapshot().change,0);
+  assert.equal(data.mail.length,1);
+});
+
 test('alerta no limite de ±5% uma vez por direção, sigla e pregão', async t=>{
   const {env,db,data} = setup(t,['PETR4','MXRF11','BBAS3','VALE3','BBSE3']);
   data.prices = [quote('PETR4',10.50),quote('MXRF11',9.50),quote('BBAS3',10.49),

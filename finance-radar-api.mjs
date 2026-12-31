@@ -411,12 +411,15 @@ async function syncRadar(env,now,manual,prior) {
     const batch = symbols.slice(i,i+batchSize);
     try {
       const prices = await readQuotes(env,batch);
-      for (const {symbol,price,close,time,date} of prices) {
+      for (const {symbol,price,close:previousClose,time,date} of prices) {
         if (!batch.includes(symbol) || fresh.has(symbol)) continue;
         const row = snapshots.get(symbol);
         if (!validPrice(price) || price < 0.01 || !Number.isFinite(time) || time > now + 60000 ||
             now-time > 5*dayMs || time < (row.time || 0) || !date || date > today ||
             date < (row.date || '') || date < isoDay(new Date(now-5*dayMs))) continue;
+        // A referência só muda com o pregão, inclusive nas atualizações manuais.
+        const close = row.date === date && validPrice(row.close) && row.close >= 0.01
+          ? row.close : previousClose;
         const change = validPrice(close) && close >= 0.01 ?
           (Math.round(price*100)-Math.round(close*100))*100/Math.round(close*100) : null;
         Object.assign(row,{ price, time, change, date, source, close:change === null ? null : close });

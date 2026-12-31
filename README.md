@@ -573,11 +573,12 @@ Cadastre os segredos no Worker correspondente. Use o painel Cloudflare ou os com
 npx wrangler secret put FINTAY_API_KEY
 ```
 
-- FINTAY_API_KEY é a chave para cotações e comunicados. Confira em /v1/live/quotes se seu plano cobre as siglas de ações e FIIs. O Worker envia lotes de até 20 siglas a cada 15 minutos. Com 40 siglas e 22 dias úteis, são 1.584 consultas automáticas de preços. Cada consulta manual também consome cota. Falhas e siglas ausentes aparecem no painel.
+- FINTAY_API_KEY é a chave para cotações e comunicados. Confira em /v1/live/quotes se seu plano cobre as siglas de ações e FIIs. O Worker envia lotes de até 20 siglas a cada hora. Com 40 siglas e 22 dias úteis, são 396 consultas automáticas de preços. Cada consulta manual também consome cota. Falhas e siglas ausentes aparecem no painel.
 - A cada hora, o Worker consulta até seis páginas de 200 comunicados da CVM via Fintay (relevância 2 ou 3) e as últimas 100 notícias do Capital Agora (https://capitalagora.com.br/api). Filtra as publicações por sigla, guarda até cinco de cada fonte por ativo por até 30 dias e exibe o link original quando disponível. A cobertura depende dos documentos indexados e das siglas marcadas pelos veículos.
+- O radar mantém o primeiro fechamento anterior válido informado pela fonte para cada ativo e pregão. Quando muda o pregão, aguarda o novo fechamento de referência para calcular a variação e emitir alertas.
 - Alertas de alta ou queda de pelo menos 5% em relação ao fechamento anterior usam RESEND_API_KEY e AUTH_EMAIL_FROM. O destinatário padrão é o e-mail de autenticação. FINANCE_ALERT_EMAIL permite substituí-lo. A chave de idempotência usa direção, data do pregão e sigla. Em falha, o próximo ciclo tenta novamente no mesmo dia. Só há disparo para cotações do pregão de hoje. Oscilações entre leituras podem passar despercebidas.
 - A brapi é opcional. Com Fintay configurada, o Worker só usa BRAPI_TOKEN para proventos e notícias se BRAPI_PAID=true. Para desativar apenas as notícias Pro, defina BRAPI_NEWS=false. Sem Fintay, o modo legado com BRAPI_TOKEN consulta também preços em lotes de dez. Os valores cadastrados são preservados sem dados válidos.
-- Publique o Worker com o agendamento de wrangler.jsonc. Em Investimentos → Visão geral → Radar da carteira, confira a última consulta e as pendências. Atualizar carteira executa uma consulta imediata com intervalo mínimo de dois minutos. O cron roda de segunda a sexta das 10h às 18h45 em Brasília, inclusive com o painel fechado.
+- Publique o Worker com o agendamento de wrangler.jsonc. Em Investimentos → Visão geral → Radar da carteira, confira a última consulta e as pendências. Atualizar carteira executa uma consulta imediata com intervalo mínimo de dois minutos. O cron roda de segunda a sexta das 10h às 18h em Brasília, a cada hora, inclusive com o painel fechado.
 
 #### Rico via Pluggy Passport — Ale e Ana
 
