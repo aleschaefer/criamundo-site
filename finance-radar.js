@@ -2,7 +2,6 @@ const byId = id => document.getElementById('finance-radar-' + id);
 const stamp = time => time ? new Date(time).toLocaleString('pt-BR', {
   timeZone:'America/Sao_Paulo', dateStyle:'short', timeStyle:'short'
 }) : '—';
-const unitIncome = new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL',maximumFractionDigits:5});
 const money = new Intl.NumberFormat('pt-BR', {style:'currency',currency:'BRL'});
 const percent = new Intl.NumberFormat('pt-BR', {style:'percent',signDisplay:'exceptZero',maximumFractionDigits:2});
 const date = day => day?.slice(0,10).split('-').reverse().join('/') || '—';
@@ -64,9 +63,10 @@ export function renderRadar(radar, assets) {
   let drops = 0, rises = 0;
   for (const symbol of symbols) {
     const row = rows.get(symbol) || {};
-    const alerts = radar.alerts?.filter(item => item.symbol === symbol) || [];
-    const last = alerts.filter(item => item.trading_day === alerts[0].trading_day)
-      .map(item => (item.direction === 'alta' ? 'Alta' : 'Queda') + (item.sent_at ? ' enviada' : ' pendente'));
+    const last = radar.alerts?.find(item => item.symbol === symbol && item.sent_at);
+    const pending = radar.alerts?.some(item => item.symbol === symbol && !item.sent_at);
+    const alertValue = last?.change == null ? (last?.direction === 'alta' ? 'Alta' : 'Queda') : percent.format(last.change/100);
+    const alertText = last ? stamp(last.sent_at) + ' · ' + alertValue : (pending ? 'Pendente' : '—');
     const tr = document.createElement('tr');
     const current = row.date && row.date === report?.today;
     if (current && row.change >= 5) {
@@ -77,8 +77,7 @@ export function renderRadar(radar, assets) {
       drops++;
     }
     const values = [symbol, priceLabel(row.price,row.date,latest), priceLabel(row.close,row.closeDate,closing),
-      row.change == null ? '—' : percent.format(row.change/100), row.date && row.date !== report?.today ? 'Pregão de ' + date(row.date) : stamp(row.time),
-      row.income ? unitIncome.format(row.income.value) + ' · ' + date(row.income.date) : '—', last.length ? date(alerts[0].trading_day) + ' · ' + last.join(' · ') : '—'];
+      row.change == null ? '—' : percent.format(row.change/100), alertText];
     for (const value of values) {
       const cell = document.createElement('td');
       cell.textContent = value;

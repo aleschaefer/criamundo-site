@@ -545,10 +545,14 @@ export async function handleRadar(request, env) {
     const [status,rows,alerts] = await env.CONTENT_DB.batch([
       env.CONTENT_DB.prepare('SELECT report FROM finance_radar_status WHERE id=1'),
       env.CONTENT_DB.prepare('SELECT symbol,snapshot FROM finance_radar'),
-      env.CONTENT_DB.prepare('SELECT symbol,trading_day,direction,sent_at FROM finance_radar_alerts ORDER BY trading_day DESC, sent_at DESC')
+      env.CONTENT_DB.prepare('SELECT symbol,trading_day,direction,sent_at,message FROM finance_radar_alerts ORDER BY sent_at DESC, trading_day DESC')
     ]);
     return reply({config,report:JSON.parse(status.results[0]?.report || 'null'),
-      rows:rows.results.map(row=>({symbol:row.symbol,...JSON.parse(row.snapshot)})),alerts:alerts.results});
+      rows:rows.results.map(row=>({symbol:row.symbol,...JSON.parse(row.snapshot)})),alerts:alerts.results.map(({message,...alert})=>{
+        // A mensagem preserva a variação do disparo, inclusive para alertas antigos.
+        const variation = message.match(/(?:subiu|caiu)\s+(\d+(?:[.,]\d+)?)%/i)?.[1];
+        return {...alert, change:variation ? Number(variation.replace(',','.')) * (alert.direction === 'alta' ? 1 : -1) : null};
+      })});
   } catch (error) {
     console.error('Radar de investimentos',error.message);
     return reply({error:'Radar indisponível. Confira a migração 0043 e a configuração do Worker.'},503);

@@ -1,9 +1,9 @@
-import { renderRadar } from './finance-radar.js?v=9';
+import { renderRadar } from './finance-radar.js?v=10';
 import { validateMonitor, monitorChangePercent } from './finance-monitor.mjs?v=3';
 import { showSaleSimulation } from './finance-sale-preview.js?v=5';
 import { importMarketData } from './finance-market-import.mjs?v=4';
 import { confirmQuantityImport, confirmAveragePriceImport } from './finance-quantity-preview.js?v=3';
-import { priceDifferencePercent, matchesPriceFilter } from './finance-price-comparison.mjs';
+import { priceDifferencePercent, matchesPriceFilter, fixedIncomeReturn } from './finance-price-comparison.mjs?v=2';
 import { readRicoQuantitiesPdf } from './finance-quantity-import.js?v=3';
 import { quantityUpdatesForAssets } from './finance-quantity-import-model.mjs';
 import { consolidateAssets, assetGroupSummary } from './finance-consolidation.mjs?v=2';
@@ -31,6 +31,14 @@ import { preferredSimilarAssets, similarSymbolKey, valuesForSimilarAssets } from
   const incomeMoney = value => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL', minimumFractionDigits: 5, maximumFractionDigits: 5 }).format(value);
   const quantity = (value) => new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 0 }).format(value);
   const currentAssetTotal = asset => Math.round(Number(asset.quantity) * Number(asset.currentPrice) * 100) / 100;
+  const returnPercent = new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2, signDisplay: 'exceptZero' });
+  function fixedAppreciation(asset) {
+    const result = fixedIncomeReturn(asset);
+    if (!result) return '-';
+    const { change, days, monthly } = result;
+    const total = returnPercent.format(change) + '% em ' + days + (days === 1 ? ' dia' : ' dias');
+    return monthly == null ? total : total + ' · ' + returnPercent.format(monthly) + '% a.m.';
+  }
   let assetRequestId = crypto.randomUUID();
   let transactionRequestId = crypto.randomUUID();
   let selectedAssetType = null;
@@ -276,7 +284,7 @@ import { preferredSimilarAssets, similarSymbolKey, valuesForSimilarAssets } from
       const headers = variable
         ? ['Sigla', 'Qtde.', 'Valor Mín.', 'Valor Atual', 'Preço Médio', 'Rend. Atual', 'DY médio (%)', 'Valor total (méd.)', 'DY atual (%)', 'Valor total (atual)', 'Ações']
         : fixed
-          ? ['Sigla', 'Nome', 'Quantidade', 'Valor atual', 'Data de retirada', 'Valor total', 'Ações']
+          ? ['Sigla', 'Nome', 'Valor de compra', 'Valor atual', 'Data de entrada', 'Data de retirada', 'Valorização', 'Ações']
           : ['Sigla', 'Nome', 'Quantidade', 'Preço médio', 'Valor total', 'Ações'];
       const head = document.createElement('thead'); const headerRow = document.createElement('tr');
       for (const label of headers) { const th = document.createElement('th'); th.textContent = label; headerRow.append(th); }
@@ -287,7 +295,7 @@ import { preferredSimilarAssets, similarSymbolKey, valuesForSimilarAssets } from
         const values = variable
           ? [asset.symbol || '—', quantity(asset.quantity), asset.minimumPrice == null ? '—' : money(asset.minimumPrice), hasCurrentPrice(asset) ? money(asset.currentPrice) : '—', money(asset.averagePrice), hasIncome(asset) ? incomeMoney(asset.currentIncome) : '—', hasIncome(asset) ? yieldPercent(asset.averageDy) : '—', money(Math.round(Number(asset.quantity) * Number(asset.averagePrice) * 100) / 100), hasIncome(asset) ? yieldPercent(asset.currentDy) : '—', money(currentAssetTotal(asset))]
           : fixed
-            ? [asset.symbol || '—', asset.name, quantity(asset.quantity), money(asset.currentPrice), formatTransactionDate(asset.exitDate), money(currentAssetTotal(asset))]
+            ? [asset.symbol || '—', asset.name, money(asset.total), asset.priceIsDefault ? '-' : money(currentAssetTotal(asset)), formatTransactionDate(asset.entryDate), formatTransactionDate(asset.exitDate), fixedAppreciation(asset)]
             : [asset.symbol || '—', asset.name, quantity(asset.quantity), money(asset.averagePrice), money(asset.total)];
         row(body, values, 'asset', asset);
         sortableRows.push({ asset, element: body.lastElementChild });
@@ -308,7 +316,7 @@ import { preferredSimilarAssets, similarSymbolKey, valuesForSimilarAssets } from
         }
 
         if ((asset.members || [asset]).some(member => undefinedAveragePriceAssetIds.has(member.id))) {
-          const averageCell = body.lastElementChild?.cells[variable ? 4 : 3];
+          const averageCell = body.lastElementChild?.cells[variable ? 4 : fixed ? 2 : 3];
           if (averageCell) { averageCell.classList.add('finance-value-undefined'); averageCell.title = 'Preço médio indefinido no PDF importado'; }
         }
       }
