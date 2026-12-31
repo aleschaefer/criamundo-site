@@ -1,3 +1,4 @@
+import { hasTradingSession, previousTradingDay } from './finance-b3-calendar.mjs';
 import { AUTH_EMAIL, requireAdminSession } from './admin-auth.mjs';
 import { todayInSaoPaulo } from './finance-date.mjs';
 
@@ -352,6 +353,7 @@ async function syncPositions(env, assets, now) {
 }
 
 export async function runRadar(env, now = Date.now(), manual = false) {
+  if (!manual && !await hasTradingSession(env.CONTENT_DB,now)) return false;
   const db = env.CONTENT_DB;
   const lock = await db.prepare(`INSERT INTO finance_radar_status(id,attempted_at) VALUES(1,?)
     ON CONFLICT(id) DO UPDATE SET attempted_at=excluded.attempted_at
@@ -436,6 +438,18 @@ async function syncRadar(env,now,manual,prior) {
       errors.add('Cotações via ' + source + ': ' + reason);
     }
   }
+  const closingDates = new Map();
+  for (const symbol of fresh) {
+    const row = snapshots.get(symbol);
+    if (!row.close) {
+      row.closeDate = null;
+      continue;
+    }
+    if (!closingDates.has(row.date)) {
+      closingDates.set(row.date,await previousTradingDay(db,row.date,today));
+    }
+    row.closeDate = closingDates.get(row.date);
+  }
   const quotes = fresh.size;
   const missingClose = symbols.filter(symbol => fresh.has(symbol) && snapshots.get(symbol).change == null);
   if (missingClose.length) errors.add('Sem fechamento anterior para alertas: ' + missingClose.join(', '));
@@ -482,8 +496,7 @@ async function syncRadar(env,now,manual,prior) {
   if (env.RESEND_API_KEY && source) {
     try { await sendAlerts(env,today); } catch (error) { errors.add('Envio de alerta: ' + error.message); }
   }
-  const stale = symbols.filter(symbol => fresh.has(symbol) && snapshots.get(symbol).date !== today);
-  if (stale.length) errors.add('Pregão anterior, sem alerta hoje: ' + stale.join(', '));
+  if (symbols.some(symbol => fresh.has(symbol) && snapshots.get(symbol).date !== today)) errors.add('Pregão anterior, sem alerta hoje.');
   const reports = symbols.filter(symbol => {
     const row = snapshots.get(symbol);
     const attempt = row.reportsAttempt || 0;

@@ -32,6 +32,10 @@ function setup(t, symbols) {
   };
   const data = {prices:[], mail:[], items:[], docs:[], urls:[]};
   t.mock.method(globalThis,'fetch',async (url,opts) => {
+    if (url.startsWith('https://www.b3.com.br/')) {
+      data.calendarCalls = (data.calendarCalls || 0)+1;
+      return new Response(data.calendar || '',{status:data.calendar ? 200 : 503});
+    }
     data.urls.push(url);
     if (url.startsWith('https://www.clubefii.com.br/fiis/')) {
       const ticker = url.split('/').pop();
@@ -61,6 +65,69 @@ function setup(t, symbols) {
 }
 const quote = (ticker,price,previous_close=10,session_date='2026-12-29') => ({
   ticker,price,previous_close,currency:'BRL',session_date,as_of:new Date(now).toISOString()
+});
+
+test('radar usa o calendário da B3 uma vez ao dia e conserva a última versão válida',async t=>{
+  const {env,data} = setup(t,['PETR4']);
+  const months = 'Janeiro Fevereiro Março Abril Maio Junho Julho Agosto Setembro Outubro Novembro Dezembro'.split(' ');
+  const closed = 'Listado B3 Não haverá&nbsp;negociação nos mercados de renda variável, renda fixa privada';
+  const row = (day,description) => '<tr><td>'+day+'</td><td>Evento</td><td></td><td>'+description+'</td></tr>';
+  data.calendar = '<h2>Calendário do mercado 2026</h2><h2>Calendário do mercado 2027</h2>'+
+    months.map((month,index)=>{
+      let rows = row('01',closed);
+      if (index===0) rows += row('04',closed)+row('05',closed)+row('06','Feriado norte-americano');
+      if (index===1) rows += row('10','Listado B3 A negociação e o registro terão início às 13h.');
+      return '<a href="#panel">'+month+'</a><table>'+rows+'</table>';
+    }).join('');
+  const monday = Date.parse('2027-01-04T13:00:00Z');
+  assert.equal(await runRadar(env,monday),false);
+  assert.equal(await runRadar(env,monday+3600000),false);
+  assert.equal(data.calendarCalls,1);
+  data.calendar = '<h2>Calendário do mercado 2027</h2><a>Janeiro</a>';
+  assert.equal(await runRadar(env,monday+86400000),false);
+  assert.equal(data.calendarCalls,2);
+  assert.equal(data.urls.length,0);
+  assert.equal(await runRadar(env,monday+2*86400000),true);
+});
+
+test('sem calendário publicado, calcula o Carnaval e Corpus Christi de 2028',async t=>{
+  const {env,data} = setup(t,['PETR4']);
+  for (const day of ['2028-02-28','2028-02-29','2028-04-14','2028-06-15']) {
+    assert.equal(await runRadar(env,Date.parse(day+'T15:00:00Z')),false);
+  }
+  assert.equal(data.urls.length,0);
+});
+
+test('radar pausa na virada do ano sem consumir consultas nem bloquear a atualização manual', async t=>{
+  const {env,db,data} = setup(t,['PETR4','BBAS3']);
+  for (const day of ['2026-12-31','2027-01-01','2027-01-02','2027-01-03']) {
+    assert.equal(await runRadar(env,Date.parse(day+'T15:00:00Z')),false);
+  }
+  assert.equal(data.urls.length,0);
+  assert.equal(db.prepare('SELECT count(*) AS n FROM finance_radar_status').get().n,0);
+  const holiday = Date.parse('2026-12-31T15:00:00Z');
+  data.prices = [quote('PETR4',11),quote('BBAS3',9)];
+  assert.equal(await runRadar(env,holiday,true),true);
+  const report = () => JSON.parse(db.prepare('SELECT report FROM finance_radar_status').get().report);
+  assert.deepEqual(report().errors,['Pregão anterior, sem alerta hoje.']);
+  assert.equal(data.mail.length,0);
+  const monday = Date.parse('2027-01-04T13:00:00Z');
+  data.prices = data.prices.map(q=>({...q,session_date:'2027-01-04',as_of:new Date(monday).toISOString()}));
+  assert.equal(await runRadar(env,monday),true);
+  const snapshot = JSON.parse(db.prepare('SELECT snapshot FROM finance_radar LIMIT 1').get().snapshot);
+  assert.equal(snapshot.date,'2027-01-04');
+  assert.equal(snapshot.closeDate,'2026-12-30');
+  assert.equal(report().lastSuccess,monday);
+});
+
+test('radar respeita feriados móveis da B3 e abertura às 13h na quarta de Cinzas', async t=>{
+  const {env,data} = setup(t,['PETR4']);
+  for (const day of ['2027-02-08','2027-02-09','2027-02-10','2027-03-26','2027-05-27']) {
+    assert.equal(await runRadar(env,Date.parse(day+'T12:00:00-03:00')),false);
+  }
+  assert.equal(data.urls.length,0);
+  assert.equal(await runRadar(env,Date.parse('2027-02-10T13:00:00-03:00')),true);
+  assert.ok(data.urls.some(url=>url.includes('/live/quotes')));
 });
 
 test('Worker consulta 37 ativos em dois lotes e busca comunicados e notícias', async t=>{

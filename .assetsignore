@@ -8,6 +8,7 @@ worker.js
 wrangler.jsonc
 finance-api.mjs
 finance-radar-api.mjs
+finance-b3-calendar.mjs
 finance-income-api.mjs
 finance-model.mjs
 credit-card-api.mjs

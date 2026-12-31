@@ -7,8 +7,17 @@ const money = new Intl.NumberFormat('pt-BR', {style:'currency',currency:'BRL'});
 const percent = new Intl.NumberFormat('pt-BR', {style:'percent',signDisplay:'exceptZero',maximumFractionDigits:2});
 const date = day => day?.slice(0,10).split('-').reverse().join('/') || '—';
 
+const shortDate = day => date(day).slice(0,5);
+
+function priceLabel(value, day, headerDay) {
+  if (!value) return '—';
+  return money.format(value) + (day && day !== headerDay ? ' (' + shortDate(day) + ')' : '');
+}
+
 export function renderRadar(radar, assets) {
   const status = byId('status'), quotes = byId('quotes'), facts = byId('facts');
+  byId('price-date').textContent = 'Cotação';
+  byId('close-date').textContent = 'Fechamento';
   quotes.replaceChildren();
   facts.replaceChildren();
   byId('quotes-title').textContent = 'Cotações e alertas';
@@ -24,9 +33,20 @@ export function renderRadar(radar, assets) {
   const notes = [];
   if (success) notes.push('Última sincronização com sucesso em ' + stamp(success));
   if (radar.error) notes.push(`Erro em ${stamp(radar.errorAt)} · ${radar.error}`);
-  else if (report?.errors?.length) notes.push(`Última sincronização com erro em ${stamp(report.now)} · ${report.errors.join(' ')}`);
+  else if (report?.errors?.length) {
+    // O último relatório salvo antes da atualização pode incluir todas as siglas.
+    const errors = report.errors.map(message => message.startsWith('Pregão anterior, sem alerta hoje:')
+      ? 'Pregão anterior, sem alerta hoje.' : message);
+    notes.push(`Última sincronização com erro em ${stamp(report.now)} · ${errors.join(' ')}`);
+  }
   if (!config.prices && !config.owners?.length) notes.push('Radar sem fonte de dados configurada.');
-  status.textContent = notes.join(' · ') || 'Aguardando a primeira sincronização.';
+  if (!notes.length) notes.push('Aguardando a primeira sincronização.');
+  status.replaceChildren(...notes.map(text => {
+    const line = document.createElement('span');
+    line.style.display = 'block';
+    line.textContent = text;
+    return line;
+  }));
   const assetsBySymbol = new Map();
   for (const asset of assets) {
     if (asset.assetType !== 1 || ![1,2].includes(asset.subType) || asset.quantity <= 0 || !asset.symbol) continue;
@@ -35,6 +55,11 @@ export function renderRadar(radar, assets) {
   const symbols = [...assetsBySymbol.keys()];
   const funds = symbols.filter(symbol => assetsBySymbol.get(symbol) === 2 && /^[A-Z0-9]{4}11$/.test(symbol)).sort();
   const rows = new Map(radar.rows?.map(row => [row.symbol,row]));
+  const sessions = symbols.map(symbol=>rows.get(symbol)).filter(row=>row?.price && row.date);
+  const latest = sessions.sort((a,b)=>b.date.localeCompare(a.date))[0]?.date;
+  const closing = sessions.find(row=>row.date===latest && row.closeDate)?.closeDate;
+  if (latest) byId('price-date').textContent += ' (' + shortDate(latest) + ')';
+  if (closing) byId('close-date').textContent += ' (' + shortDate(closing) + ')';
   const fundArticles = [], stockArticles = [];
   let drops = 0, rises = 0;
   for (const symbol of symbols) {
@@ -51,7 +76,7 @@ export function renderRadar(radar, assets) {
       tr.className = 'finance-radar-drop';
       drops++;
     }
-    const values = [symbol, row.price ? money.format(row.price) : '—', row.close ? money.format(row.close) : '—',
+    const values = [symbol, priceLabel(row.price,row.date,latest), priceLabel(row.close,row.closeDate,closing),
       row.change == null ? '—' : percent.format(row.change/100), row.date && row.date !== report?.today ? 'Pregão de ' + date(row.date) : stamp(row.time),
       row.income ? unitIncome.format(row.income.value) + ' · ' + date(row.income.date) : '—', last.length ? date(alerts[0].trading_day) + ' · ' + last.join(' · ') : '—'];
     for (const value of values) {
