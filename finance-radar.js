@@ -64,6 +64,7 @@ export function renderRadar(radar, assets) {
     for (const key of ['fundReports','fundFacts']) {
       for (const item of row[key] || []) publications.push({...item,symbol,source:'Fundos.NET · B3/CVM via Fundamentus',checked:row[key+'At']});
     }
+    for (const item of row.clubAnalyses || []) publications.push({...item,symbol,source:'Análise · Clube FII',checked:row.clubAt});
     for (const item of row.facts || []) publications.push({...item,symbol,source:(item.category || 'CVM') + ' via Fintay',checked:row.factsAt});
     for (const item of row.headlines || []) publications.push({...item,symbol,source:item.source + ' via Capital Agora',checked:row.headlinesAt});
     for (const item of row.news || []) publications.push({...item,symbol,source:'Notícia · brapi',checked:row.newsAt});
@@ -77,7 +78,7 @@ export function renderRadar(radar, assets) {
   credit.textContent = 'Capital Agora';
   credit.target = '_blank';
   credit.rel = 'noopener noreferrer';
-  note.textContent = 'FIIs · Documentos do Fundos.NET dos últimos 90 dias via Fundamentus. Comunicados e notícias dos últimos 30 dias via Fintay e ';
+  note.textContent = 'FIIs · Documentos do Fundos.NET dos últimos 90 dias via Fundamentus. Análises públicas do Clube FII dos últimos 30 dias. Comunicados e notícias dos últimos 30 dias via Fintay e ';
   note.append(credit, '. A cobertura varia por ativo.');
   facts.append(note);
   if (funds.length) {
@@ -88,13 +89,23 @@ export function renderRadar(radar, assets) {
     for (const symbol of funds) {
       const line = document.createElement('p');
       line.append(symbol);
-      for (const [path,label] of [['fii_fatos_relevantes','Fatos relevantes'],['fii_relatorios','Relatórios gerenciais']]) {
+      for (const [url,label] of [
+        [`https://www.clubefii.com.br/fiis/${symbol}`,'Análises do Clube FII'],
+        [`https://www.fundamentus.com.br/fii_fatos_relevantes.php?papel=${symbol}`,'Fatos relevantes'],
+        [`https://www.fundamentus.com.br/fii_relatorios.php?papel=${symbol}`,'Relatórios gerenciais']
+      ]) {
         const link = document.createElement('a');
-        link.href = `https://www.fundamentus.com.br/${path}.php?papel=${symbol}`;
+        link.href = url;
         link.textContent = label;
         link.target = '_blank';
         link.rel = 'noopener noreferrer';
         line.append(' · ',link);
+      }
+      const row = rows.get(symbol);
+      if (row?.clubError) {
+        const warning = document.createElement('small');
+        warning.textContent = ` · Clube FII indisponível em ${stamp(row.clubAttempt)} (${row.clubError})`;
+        line.append(warning);
       }
       directory.append(line);
     }

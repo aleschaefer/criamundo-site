@@ -33,6 +33,10 @@ function setup(t, symbols) {
   const data = {prices:[], mail:[], items:[], docs:[], urls:[]};
   t.mock.method(globalThis,'fetch',async (url,opts) => {
     data.urls.push(url);
+    if (url.startsWith('https://www.clubefii.com.br/fiis/')) {
+      const ticker = url.split('/').pop();
+      return new Response(data.club?.[ticker] ?? '<h1>'+ticker+'</h1><h2>Últimas Análises Clube FII</h2>', {status:data.clubStatus || 200});
+    }
     if (url.includes('fundamentus.com.br')) {
       const ticker = new URL(url).searchParams.get('papel');
       return new Response(data.pages?.[ticker] || '<h1>'+ticker+'</h1>Fatos Relevantes · Relatórios Gerenciais · Nenhum registro');
@@ -179,4 +183,33 @@ test('FIIs recebem documentos oficiais, preservando a última sincronização v�
   await runRadar(env,now+11700000);
   assert.equal(report().lastSuccess,now);
   assert.ok(report().errors.some(error=>error.includes('302')));
+});
+
+test('Clube FII associa análises ao fundo correto e mantém o histórico em caso de bloqueio', async t=>{
+  const {env,db,data} = setup(t,['TRXF11','PETR4']);
+  data.prices = [quote('TRXF11',10),quote('PETR4',10)];
+  data.club = {TRXF11:`<h1>TRXF11</h1><h2>Últimas Análises Clube FII</h2>
+    <h3>Emissão</h3>23 DEZ 2026 ▼
+    <h3><span>Rendimento &amp; distribuição</span></h3><time>29&nbsp;DEZ 2026</time> ▼
+    <p>O que aconteceu</p><p>Texto da análise</p>
+    <h3>Antiga</h3>10 NOV 2026
+    <h3>Futura</h3>31 DEZ 2026
+    <h2>Outros fundos</h2><h3>Outro</h3>25 DEZ 2026`};
+  const snapshot = () => JSON.parse(db.prepare("SELECT snapshot FROM finance_radar WHERE symbol='TRXF11'").get().snapshot);
+  await runRadar(env,now);
+  assert.deepEqual(snapshot().clubAnalyses.map(item=>item.title),['Rendimento & distribuição','Emissão']);
+  assert.equal(snapshot().clubAnalyses[0].date,'2026-12-29');
+  assert.equal(snapshot().clubAnalyses[0].link,'https://www.clubefii.com.br/fiis/TRXF11');
+  await runRadar(env,now+900000);
+  assert.equal(data.urls.filter(url=>url.includes('clubefii')).length,1);
+  data.clubStatus = 403;
+  await runRadar(env,now+3600000);
+  assert.equal(snapshot().clubError,'HTTP 403');
+  assert.equal(snapshot().clubAt,now);
+  assert.equal(snapshot().clubAnalyses.length,2);
+  data.clubStatus = 200;
+  data.club.TRXF11 = data.club.TRXF11.replace('TRXF11','MXRF11');
+  await runRadar(env,now+7200000);
+  assert.ok(snapshot().clubError);
+  assert.equal(snapshot().clubAt,now);
 });

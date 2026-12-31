@@ -112,6 +112,56 @@ function fundDocuments(html, symbol, monthly, today) {
   return docs.sort((a,b)=>b.date.localeCompare(a.date)).slice(0,3);
 }
 
+function clubAnalyses(html, symbol, today) {
+  // Lê apenas títulos e datas da área pública do próprio fundo.
+  const entities = {amp:'&',quot:'"',apos:"'",lt:'<',gt:'>',nbsp:' ',uacute:'ú',aacute:'á',iacute:'í',atilde:'ã',ccedil:'ç',oacute:'ó',otilde:'õ',ecirc:'ê',eacute:'é'};
+  const plain = value => value.replace(/<[^>]*>/g,' ')
+    .replace(/&(#x[\da-f]+|#\d+|[a-z]+);/gi,(original,key)=>{
+      if (!key.startsWith('#')) return entities[key] ?? original;
+      const code = key[1].toLowerCase()==='x' ? parseInt(key.slice(2),16) : Number(key.slice(1));
+      return code <= 0x10ffff ? String.fromCodePoint(code) : '';
+    }).replace(/\s+/g,' ').trim();
+  const page = html.replace(/<!--[\s\S]*?-->|<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi,'');
+  const ticker = page.match(/<h1\b[^>]*>([\s\S]*?)<\/h1>/i);
+  const section = page.split(/<h2\b[^>]*>/i).slice(1).find(part=>/^últimas análises clube fii/i.test(plain(part.split(/<\/h2>/i)[0])));
+  if (!ticker || plain(ticker[1]).toUpperCase() !== symbol || !section) throw new Error('Página não reconhecida');
+  const months = 'JAN FEV MAR ABR MAI JUN JUL AGO SET OUT NOV DEZ'.split(' ');
+  const since = isoDay(new Date(Date.parse(today)-30*dayMs));
+  const items = [];
+  for (const block of section.split(/<h3\b[^>]*>/i).slice(1)) {
+    const [heading,body] = block.split(/<\/h3>/i);
+    const title = plain(heading);
+    const date = /^(\d{1,2}) ([A-Z]{3}) (\d{4})\b/.exec(plain(body || '').toUpperCase());
+    if (!title || !date || !months.includes(date[2])) continue;
+    const day = [date[3],String(months.indexOf(date[2])+1).padStart(2,'0'),date[1].padStart(2,'0')].join('-');
+    if (day < since || day > today || items.some(item=>item.title===title && item.date===day)) continue;
+    items.push({title,date:day,link:'https://www.clubefii.com.br/fiis/'+symbol});
+  }
+  return items.sort((a,b)=>b.date.localeCompare(a.date)).slice(0,5);
+}
+
+async function refreshClub(symbols, snapshots, now, today) {
+  const attempt = symbol => snapshots.get(symbol).clubAttempt || 0;
+  const due = symbols.filter(symbol=>now-attempt(symbol)>=3600000)
+    .sort((a,b)=>attempt(a)-attempt(b)).slice(0,4);
+  await Promise.all(due.map(async symbol=>{
+    const row = snapshots.get(symbol);
+    row.clubAttempt = now;
+    try {
+      const response = await requestProvider('https://www.clubefii.com.br/fiis/'+symbol,{signal:AbortSignal.timeout(4000)});
+      const articles = clubAnalyses(await response.text(),symbol,today);
+      row.clubAnalyses = [...articles,...(row.clubAnalyses || []).filter(old=>
+        !articles.some(item=>item.date===old.date && item.title===old.title))]
+        .sort((a,b)=>b.date.localeCompare(a.date)).slice(0,5);
+      row.clubAt = now;
+      delete row.clubError;
+    } catch (error) {
+      // Uma falha da fonte complementar não invalida as cotações ou os documentos oficiais.
+      row.clubError = error.message;
+    }
+  }));
+}
+
 async function refreshFunds(symbols, snapshots, now, today, errors) {
   // Distribui as leituras entre ciclos para limitar as chamadas por execução.
   const due = symbols.filter(symbol => now-(snapshots.get(symbol).fundAttempt || 0)>=3*3600000)
@@ -346,6 +396,7 @@ async function syncRadar(env,now,manual,prior) {
     for (const key of ['fundReports','fundFacts']) {
       row[key] = row[key]?.filter(item => item.date >= isoDay(new Date(now-90*dayMs)));
     }
+    row.clubAnalyses = row.clubAnalyses?.filter(item => item.date >= since);
     row.facts = row.facts?.filter(item => item.date >= since);
     row.headlines = row.headlines?.filter(item => item.date >= since);
     row.news = row.news?.filter(item => item.date >= since);
@@ -442,7 +493,10 @@ async function syncRadar(env,now,manual,prior) {
   }
   if (source && quotes < symbols.length) errors.add('Cotação ausente ou antiga: ' + symbols.filter(symbol=>!fresh.has(symbol)).join(', '));
   const funds = symbols.filter(symbol => groups.get(symbol)[0].subtype === 2 && symbol.endsWith('11'));
-  if (source) await refreshFunds(funds,snapshots,now,today,errors);
+  if (source) await Promise.all([
+    refreshClub(funds,snapshots,now,today),
+    refreshFunds(funds,snapshots,now,today,errors)
+  ]);
   for (const owner of connectedOwners(env)) {
     if (positions[owner]?.error) errors.add(owner + ' · Pluggy: ' + positions[owner].error);
   }
