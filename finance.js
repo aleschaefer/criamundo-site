@@ -35,8 +35,8 @@ import { preferredSimilarAssets, similarSymbolKey, valuesForSimilarAssets } from
   function fixedAppreciation(asset) {
     const result = fixedIncomeReturn(asset);
     if (!result) return '-';
-    const { change, days, monthly } = result;
-    const total = returnPercent.format(change) + '% em ' + days + (days === 1 ? ' dia' : ' dias');
+    const { change, monthly } = result;
+    const total = returnPercent.format(change) + '%';
     return monthly == null ? total : total + ' · ' + returnPercent.format(monthly) + '% a.m.';
   }
   let assetRequestId = crypto.randomUUID();
@@ -284,7 +284,7 @@ import { preferredSimilarAssets, similarSymbolKey, valuesForSimilarAssets } from
       const headers = variable
         ? ['Sigla', 'Qtde.', 'Valor Mín.', 'Valor Atual', 'Preço Médio', 'Rend. Atual', 'DY médio (%)', 'Valor total (méd.)', 'DY atual (%)', 'Valor total (atual)', 'Ações']
         : fixed
-          ? ['Sigla', 'Nome', 'Valor de compra', 'Valor atual', 'Data de entrada', 'Data de retirada', 'Valorização', 'Ações']
+          ? ['Nome', 'Valor de compra', 'Valor atual', 'Data de entrada', 'Data de retirada', 'Valorização', 'Ações']
           : ['Sigla', 'Nome', 'Quantidade', 'Preço médio', 'Valor total', 'Ações'];
       const head = document.createElement('thead'); const headerRow = document.createElement('tr');
       for (const label of headers) { const th = document.createElement('th'); th.textContent = label; headerRow.append(th); }
@@ -295,9 +295,14 @@ import { preferredSimilarAssets, similarSymbolKey, valuesForSimilarAssets } from
         const values = variable
           ? [asset.symbol || '—', quantity(asset.quantity), asset.minimumPrice == null ? '—' : money(asset.minimumPrice), hasCurrentPrice(asset) ? money(asset.currentPrice) : '—', money(asset.averagePrice), hasIncome(asset) ? incomeMoney(asset.currentIncome) : '—', hasIncome(asset) ? yieldPercent(asset.averageDy) : '—', money(Math.round(Number(asset.quantity) * Number(asset.averagePrice) * 100) / 100), hasIncome(asset) ? yieldPercent(asset.currentDy) : '—', money(currentAssetTotal(asset))]
           : fixed
-            ? [asset.symbol || '—', asset.name, money(asset.total), asset.priceIsDefault ? '-' : money(currentAssetTotal(asset)), formatTransactionDate(asset.entryDate), formatTransactionDate(asset.exitDate), fixedAppreciation(asset)]
+            ? [asset.name, money(asset.total), asset.priceIsDefault ? '-' : money(currentAssetTotal(asset)), formatTransactionDate(asset.entryDate), formatTransactionDate(asset.exitDate), fixedAppreciation(asset)]
             : [asset.symbol || '—', asset.name, quantity(asset.quantity), money(asset.averagePrice), money(asset.total)];
         row(body, values, 'asset', asset);
+        if (fixed && asset.name.length > 25) {
+          const name = body.lastElementChild.cells[0];
+          name.textContent = asset.name.slice(0,24) + '…';
+          name.title = asset.name;
+        }
         sortableRows.push({ asset, element: body.lastElementChild });
         if (variable && hasCurrentPrice(asset)) {
           const cell = body.lastElementChild.cells[3];
@@ -316,7 +321,7 @@ import { preferredSimilarAssets, similarSymbolKey, valuesForSimilarAssets } from
         }
 
         if ((asset.members || [asset]).some(member => undefinedAveragePriceAssetIds.has(member.id))) {
-          const averageCell = body.lastElementChild?.cells[variable ? 4 : fixed ? 2 : 3];
+          const averageCell = body.lastElementChild?.cells[variable ? 4 : fixed ? 1 : 3];
           if (averageCell) { averageCell.classList.add('finance-value-undefined'); averageCell.title = 'Preço médio indefinido no PDF importado'; }
         }
       }
