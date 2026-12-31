@@ -10,7 +10,7 @@ import { consolidateAssets, assetGroupSummary } from './finance-consolidation.mj
 import { ASSET_TYPES as types, ASSET_SUBTYPES as subtypes, SUBTYPES_BY_TYPE, hasIncome, hasCurrentPrice } from './finance-types.mjs';
 import { todayInSaoPaulo, formatTransactionDate } from './finance-date.mjs';
 import { calculateYields } from './finance-yield.mjs';
-import { assetAllocation } from './finance-allocation.mjs';
+import { assetAllocation } from './finance-allocation.mjs?v=3';
 import { readB3AssetsPdf } from './finance-asset-import.js?v=5';
 import { readRicoAveragePricesPdf } from './finance-average-price-import.js?v=4';
 import { assetValueDifference, financeOverviewTotals, financeMonthlyYields } from './finance-overview.mjs?v=6';
@@ -601,19 +601,63 @@ import { preferredSimilarAssets, similarSymbolKey, valuesForSimilarAssets } from
     fields.currentDy.value = yieldPercent(yields.currentDy);
     fields.averageDy.value = yieldPercent(yields.averageDy);
   }
+  const allocationPercent = new Intl.NumberFormat('pt-BR', { minimumFractionDigits:2, maximumFractionDigits:2 });
+  const share = value => value > 0 && value < 0.005 ? '<0,01%' : allocationPercent.format(value) + '%';
+
+  function renderAllocationDetail(group, color, valueLabel) {
+    const detail = $('#finance-allocation-detail');
+    detail.replaceChildren();
+    detail.hidden = !group?.amount;
+    if (detail.hidden) return;
+    detail.style.setProperty('--group-color',color);
+    const title = document.createElement('h4');
+    title.textContent = 'Composição de ' + types[group.type];
+    const table = document.createElement('table');
+    const header = table.createTHead().insertRow();
+    for (const label of ['Ativo',valueLabel,'% do grupo','% da carteira']) {
+      const th = document.createElement('th');
+      th.scope = 'col';
+      th.textContent = label;
+      header.append(th);
+    }
+    const body = table.createTBody();
+    for (const item of group.holdings) {
+      const line = body.insertRow();
+      const name = line.insertCell();
+      name.textContent = item.label;
+      if (group.type !== 3) {
+        const subtype = document.createElement('small');
+        subtype.textContent = subtypes[item.subType];
+        name.append(subtype);
+      }
+      line.insertCell().textContent = money(item.amount);
+      const weight = line.insertCell();
+      weight.textContent = share(item.groupPercent);
+      const bar = document.createElement('span');
+      bar.style.width = item.groupPercent + '%';
+      weight.append(bar);
+      line.insertCell().textContent = share(item.percent);
+    }
+    detail.append(title,table);
+  }
+
   function renderAllocation() {
-    const allocation = assetAllocation((data?.assets || []).filter(asset => !selectedOwner || asset.owner === selectedOwner));
+    const basis = $('#finance-allocation-basis');
+    const assets = (data?.assets || []).filter(asset => !selectedOwner || asset.owner === selectedOwner);
+    const allocation = assetAllocation(assets, basis.value);
     const colors = ['#c89b5b', '#71b6aa', '#879dd8'];
     const hasValue = allocation.some(item => item.amount > 0);
     $('#finance-pie-content').hidden = !hasValue;
     $('#finance-pie-empty').hidden = hasValue;
     const legend = $('#finance-pie-legend');
     legend.replaceChildren();
+    const selected = allocation.find(item=>item.type === selectedAssetType);
+    renderAllocationDetail(selected, colors[selectedAssetType-1], basis.selectedOptions[0].textContent);
     const segments = [];
     let start = 0;
     const descriptions = [];
     allocation.forEach((item, index) => {
-      const percent = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 2 }).format(item.percent) + '%';
+      const percent = share(item.percent);
       const description = `${types[item.type]}: ${money(item.amount)} (${percent})`;
       descriptions.push(description);
       const li = document.createElement('li');
@@ -621,13 +665,23 @@ import { preferredSimilarAssets, similarSymbolKey, valuesForSimilarAssets } from
       button.type = 'button'; button.className = 'finance-legend-filter';
       button.dataset.filterType = item.type;
       button.setAttribute('aria-pressed', String(selectedAssetType === item.type));
-      button.setAttribute('aria-controls', 'finance-asset-groups finance-history');
+      button.setAttribute('aria-controls', 'finance-asset-groups finance-history finance-allocation-detail');
       button.setAttribute('aria-label', `${selectedAssetType === item.type ? 'Remover filtro' : 'Filtrar listas por'} ${types[item.type]}. ${money(item.amount)}, ${percent}`);
       button.disabled = busy || !data;
       const swatch = document.createElement('span');
       swatch.className = 'finance-pie-swatch'; swatch.style.backgroundColor = colors[index]; swatch.setAttribute('aria-hidden', 'true');
       const label = document.createElement('span'); label.textContent = types[item.type];
       const amount = document.createElement('strong'); amount.textContent = `${money(item.amount)} · ${percent}`;
+      const categories = new Map();
+      for (const holding of item.holdings) {
+        categories.set(holding.subType,(categories.get(holding.subType) || 0) + holding.groupPercent);
+      }
+      if (categories.size > 1) {
+        const summary = document.createElement('small');
+        summary.textContent = [...categories].sort((a,b)=>b[1]-a[1])
+          .map(([key,value])=>subtypes[key] + ' ' + share(value)).join(' · ') + ' do grupo';
+        label.append(summary);
+      }
       button.append(swatch, label, amount); li.append(button); legend.append(li);
       if (item.percent > 0) {
         segments.push(`${colors[index]} ${start}% ${start + item.percent}%`);
@@ -847,6 +901,7 @@ import { preferredSimilarAssets, similarSymbolKey, valuesForSimilarAssets } from
   });
   $('#finance-asset-cancel').addEventListener('click', () => { clearEdit('asset'); view('overview'); message(''); });
   $('#finance-transaction-cancel').addEventListener('click', () => { clearEdit('transaction'); view('overview'); message(''); });
+  $('#finance-allocation-basis').addEventListener('change', renderAllocation);
   $('#finance-pie-legend').addEventListener('click', event => {
     const button = event.target.closest('[data-filter-type]');
     if (!button || busy || !data) return;
@@ -998,6 +1053,7 @@ import { preferredSimilarAssets, similarSymbolKey, valuesForSimilarAssets } from
     generation++; busy = false; data = null; radar = null; renderRadar(null, []); selectedAssetType = null; selectedOwner = '';
     undefinedAveragePriceAssetIds.clear();
     $('#finance-owner-filter').value = '';
+    $('#finance-allocation-basis').value = 'purchase';
     $('#finance-filter-status').textContent = 'Exibindo todos os tipos de ativos.';
     $('#finance-filter-clear').hidden = true;
     clearEdit('asset'); clearEdit('transaction');

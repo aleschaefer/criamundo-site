@@ -14,7 +14,7 @@
       href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="admin.css?v=38" />
+    <link rel="stylesheet" href="admin.css?v=40" />
   </head>
   <body class="admin-page is-locked">
     <main class="auth-shell" id="auth-shell">
@@ -247,13 +247,22 @@
           <h3>Ativos</h3><p id="finance-empty" class="intro">Carregue os dados para consultar seus ativos.</p>
           <div id="finance-asset-groups" class="finance-asset-groups"></div>
           <section class="finance-allocation group-shell" aria-labelledby="finance-allocation-title">
-            <h3 id="finance-allocation-title">Distribuição por tipo de ativo</h3>
-            <p class="draft-note">Montante acumulado pelo custo de aquisição, sem usar a cotação atual. Clique na legenda para filtrar as listas; clique novamente para mostrar todos.</p>
+            <div class="finance-allocation-heading">
+              <h3 id="finance-allocation-title">Distribuição por tipo de ativo</h3>
+              <label>Base de cálculo
+                <select id="finance-allocation-basis" aria-controls="finance-pie-content finance-allocation-detail">
+                  <option value="purchase" selected>Valor médio</option>
+                  <option value="current">Valor atual</option>
+                </select>
+              </label>
+            </div>
+            <p class="draft-note">Clique em um grupo para ver a participação de cada ativo e filtrar as listas. Clique novamente para ver todos.</p>
             <p id="finance-pie-empty" class="intro">Inclua ativos com valor positivo para visualizar a distribuição.</p>
             <div id="finance-pie-content" class="finance-pie-content" hidden>
               <div id="finance-pie" class="finance-pie" role="img" aria-label="Distribuição por tipo de ativo"></div>
               <ul id="finance-pie-legend" class="finance-pie-legend" aria-label="Montantes e percentuais por tipo"></ul>
             </div>
+            <div id="finance-allocation-detail" aria-live="polite" hidden></div>
           </section>
           <h3 class="finance-history-section">Histórico de transações</h3><p id="finance-history-empty" class="intro finance-history-section">Nenhuma transação registrada.</p>
           <div class="finance-table-wrap finance-history-section"><table><caption class="sr-only">Histórico de transações</caption><thead><tr><th>Proprietário</th><th>Data da transação</th><th>Registro</th><th>Nome</th><th>Operação</th><th>Sigla</th><th>Tipo</th><th>Subtipo</th><th>Quantidade</th><th>Preço médio</th><th>Preço de venda</th><th>Total médio</th><th>Valor total</th><th>Ações</th></tr></thead><tbody id="finance-history"></tbody></table></div>
@@ -642,7 +651,7 @@
     <script src="content.js"></script>
     <script src="data-manager.js?v=2"></script>
     <script src="admin.js?v=3"></script>
-    <script type="module" src="finance.js?v=85"></script>
+    <script type="module" src="finance.js?v=87"></script>
     <script type="module" src="credit-card.js?v=28"></script>
     <script type="module" src="monthly-expenses.js?v=25"></script>
     <script type="module" src="reminders.js?v=9"></script>

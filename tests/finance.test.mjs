@@ -338,6 +338,41 @@ test('schema completo inclui os campos atuais para banco novo', () => {
   assert.equal(saved.available_for_property_entry, 0);
   assert.throws(() => sql.exec('UPDATE finance_assets SET available_for_property_entry=2'));
 });
+test('distribuição consolida siglas, separa aplicações e distingue grupo de carteira', () => {
+  const [variable, fixed, other] = assetAllocation([
+    {assetType:1, subType:1, symbol:'PETR4', owner:'Ale', total:10},
+    {assetType:1, subType:1, symbol:'PETR4', owner:'Ana', total:15},
+    {assetType:1, subType:2, symbol:'MXRF11', total:75},
+    {assetType:2, subType:4, name:'Banco', id:'a', total:50},
+    {assetType:2, subType:4, name:'Banco', id:'b', total:50},
+    {assetType:3, name:'Carro', total:0}
+  ]);
+  assert.deepEqual(variable.holdings.map(item=>[item.label,item.amount,item.groupPercent,item.percent]),
+    [['MXRF11',75,75,37.5],['PETR4',25,25,12.5]]);
+  assert.equal(fixed.holdings.length,2);
+  assert.equal(fixed.holdings[0].groupPercent,50);
+  assert.equal(fixed.holdings[0].percent,25);
+  assert.deepEqual(other.holdings,[]);
+});
+
+test('gráfico recalcula grupos e ativos pelo valor atual e permite voltar ao custo', () => {
+  const assets = [
+    {assetType:1, subType:1, symbol:'ABCD3', quantity:2, currentPrice:30, total:10},
+    {assetType:1, subType:2, symbol:'ABCD11', quantity:4, currentPrice:5, total:30},
+    {assetType:2, subType:4, name:'CDB', quantity:2, currentPrice:10, total:10},
+    {assetType:3, name:'Outro', quantity:1, currentPrice:null, averagePrice:100, total:100}
+  ];
+  const current = assetAllocation(assets,'current');
+  assert.deepEqual(current.map(item=>item.amount),[80,20,100]);
+  assert.deepEqual(current.map(item=>item.percent),[40,10,50]);
+  assert.deepEqual(current[0].holdings.map(item=>[item.label,item.groupPercent,item.percent]),
+    [['ABCD3',75,30],['ABCD11',25,10]]);
+  const purchase = assetAllocation(assets,'purchase');
+  assert.deepEqual(purchase,assetAllocation(assets));
+  assert.equal(purchase[0].holdings[0].label,'ABCD11');
+  assert.equal(assetAllocation([{...assets[0],currentPrice:0}],'current')[0].amount,0);
+});
+
 test('pizza agrupa custos em centavos para os três tipos sem usar a cotação', () => {
   const allocation = assetAllocation([
     { assetType: 1, total: .1, currentPrice: 100 },
