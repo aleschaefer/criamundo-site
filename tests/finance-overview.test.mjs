@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { financeOverviewTotals, financeMonthlyYields } from '../finance-overview.mjs';
+import { assetValueDifference, financeOverviewTotals, financeMonthlyYields } from '../finance-overview.mjs';
 
 test('calcula valor pelos preços médios e rendimento mensal de ações e FIIs', () => {
   const result = financeOverviewTotals([
@@ -41,6 +41,7 @@ test('soma somente os ativos disponíveis para entrada em imóvel', () => {
 
   assert.equal(result.availableCurrentValue, 64);
   assert.equal(result.availableAverageValue, 50);
+  assert.deepEqual(assetValueDifference(result.availableCurrentValue, result.availableAverageValue), { amount: 14, rate: 0.28 });
 });
 
 test('cards destacam DY mensal dos FIIs e separam o combinado com ações', () => {
@@ -50,4 +51,22 @@ test('cards destacam DY mensal dos FIIs e separam o combinado com ações', () =
   ]));
   assert.deepEqual(result, { currentFii: 1, averageFii: 0.8, currentCombined: 1.5, averageCombined: 1.2 });
   assert.deepEqual(financeMonthlyYields(financeOverviewTotals([])), { currentFii: null, averageFii: null, currentCombined: null, averageCombined: null });
+});
+
+test('compara o total e cada classe com seu próprio custo em centavos', () => {
+  const totals = financeOverviewTotals([
+    {assetType:1,subType:1,quantity:1,averagePrice:28872.60,currentPrice:26083.25},
+    {assetType:1,subType:2,quantity:1,averagePrice:658541.48,currentPrice:500811.75},
+    {assetType:2,subType:4,quantity:1,averagePrice:98376.05,currentPrice:105981.25}
+  ]);
+  const total = assetValueDifference(totals.currentValue,totals.averageValue);
+  assert.equal(total.amount,-152913.88);
+  assert.equal((total.rate*100).toFixed(2),'-19.46');
+  for (const [key,amount,rate] of [['stocks',-2789.35,'-9.66'],['fiis',-157729.73,'-23.95'],['fixed',7605.20,'7.73']]) {
+    const difference = assetValueDifference(totals.currentByCategory[key],totals.averageByCategory[key]);
+    assert.equal(difference.amount,amount);
+    assert.equal((difference.rate*100).toFixed(2),rate);
+  }
+  assert.deepEqual(assetValueDifference(10,0),{amount:10,rate:null});
+  assert.deepEqual(assetValueDifference(10,10),{amount:0,rate:0});
 });

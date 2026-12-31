@@ -14,7 +14,7 @@
       href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="admin.css?v=37" />
+    <link rel="stylesheet" href="admin.css?v=38" />
   </head>
   <body class="admin-page is-locked">
     <main class="auth-shell" id="auth-shell">
@@ -208,7 +208,14 @@
         <div id="finance-overview">
           <div class="finance-owner-actions"><label class="finance-owner-filter">Proprietário<select id="finance-owner-filter"><option value="">Todos</option><option value="Ale">Ale</option><option value="Ana">Ana</option></select></label><button id="finance-print-pdf" type="button" class="button button-secondary">Imprimir em PDF</button></div>
           <div class="grid grid-2 finance-summary">
-            <div class="group-shell"><p class="eyebrow">Valor total dos ativos</p><div class="finance-income-values"><strong id="finance-total">—</strong><small id="finance-total-breakdown">(Ações: — - FIIs: — - Renda Fixa: — - Outros: —)</small></div><p class="draft-note">Disponível para entrada em imóvel: <strong id="finance-property-entry-current">—</strong></p></div>
+            <div class="group-shell">
+              <p class="eyebrow">Valor total dos ativos</p>
+              <strong id="finance-total">—</strong>
+              <div class="finance-comparison">Em relação ao valor médio <span id="finance-total-change">—</span></div>
+              <div id="finance-total-breakdown"></div>
+              <p class="draft-note">Disponível para entrada em imóvel: <strong id="finance-property-entry-current">—</strong></p>
+              <div class="finance-comparison">Em relação à entrada pelo valor médio <span id="finance-property-entry-change">—</span></div>
+            </div>
             <div class="group-shell"><p class="eyebrow">Valor médio dos ativos</p><div class="finance-income-values"><strong id="finance-average-total">—</strong><small id="finance-average-breakdown">(Ações: — - FIIs: — - Renda Fixa: — - Outros: —)</small></div><p class="draft-note">Disponível para entrada em imóvel: <strong id="finance-property-entry-average">—</strong></p></div>
             <div class="group-shell"><p class="eyebrow">Rendimentos mensais</p><div class="finance-income-values"><strong id="finance-income-total">—</strong><small id="finance-income-breakdown">(Ações: — - FIIs: —)</small></div><p class="draft-note">FIIs: rendimento × quantidade. Ações: rendimento anual × quantidade ÷ 12.</p></div>
             <div class="group-shell"><p class="eyebrow">Ativos cadastrados</p><div class="finance-income-values"><strong id="finance-count">—</strong><small id="finance-count-breakdown">(Ações: — - FIIs: — - Renda Fixa: —)</small></div></div>
@@ -635,7 +642,7 @@
     <script src="content.js"></script>
     <script src="data-manager.js?v=2"></script>
     <script src="admin.js?v=3"></script>
-    <script type="module" src="finance.js?v=83"></script>
+    <script type="module" src="finance.js?v=85"></script>
     <script type="module" src="credit-card.js?v=28"></script>
     <script type="module" src="monthly-expenses.js?v=25"></script>
     <script type="module" src="reminders.js?v=9"></script>

@@ -13,7 +13,7 @@ import { calculateYields } from './finance-yield.mjs';
 import { assetAllocation } from './finance-allocation.mjs';
 import { readB3AssetsPdf } from './finance-asset-import.js?v=5';
 import { readRicoAveragePricesPdf } from './finance-average-price-import.js?v=4';
-import { financeOverviewTotals, financeMonthlyYields } from './finance-overview.mjs?v=5';
+import { assetValueDifference, financeOverviewTotals, financeMonthlyYields } from './finance-overview.mjs?v=6';
 import { fetchJsonWithTimeout } from './finance-http.mjs?v=1';
 import { preferredSimilarAssets, similarSymbolKey, valuesForSimilarAssets } from './finance-similar-assets.mjs?v=1';
 
@@ -637,6 +637,36 @@ import { preferredSimilarAssets, similarSymbolKey, valuesForSimilarAssets } from
     $('#finance-pie').style.background = hasValue ? `conic-gradient(${segments.join(',')})` : '';
     $('#finance-pie').setAttribute('aria-label', hasValue ? descriptions.join('; ') : 'Sem valores para exibir');
   }
+  const signedMoney = new Intl.NumberFormat('pt-BR', { style:'currency', currency:'BRL', signDisplay:'exceptZero' });
+  const signedRate = new Intl.NumberFormat('pt-BR', { style:'percent', minimumFractionDigits:2, signDisplay:'exceptZero' });
+
+  function showDifference(element, current, average) {
+    const { amount, rate } = assetValueDifference(current, average);
+    element.textContent = signedMoney.format(amount) + ' (' + (rate == null ? '—' : signedRate.format(rate)) + ')';
+    element.className = amount > 0 ? 'finance-gain' : amount < 0 ? 'finance-loss' : '';
+  }
+
+  function renderAssetTotal(totals) {
+    $('#finance-total').textContent = money(totals.currentValue);
+    showDifference($('#finance-total-change'), totals.currentValue, totals.averageValue);
+    const breakdown = $('#finance-total-breakdown');
+    breakdown.replaceChildren();
+    for (const [key, label] of [['stocks','Ações'], ['fiis','FIIs'], ['fixed','Renda Fixa'], ['others','Outros']]) {
+      const current = totals.currentByCategory[key];
+      const average = totals.averageByCategory[key];
+      if (key === 'others' && !current && !average) continue;
+      const line = document.createElement('div');
+      const name = document.createElement('span');
+      const value = document.createElement('span');
+      const difference = document.createElement('span');
+      name.textContent = label;
+      value.textContent = money(current);
+      showDifference(difference, current, average);
+      line.append(name, value, difference);
+      breakdown.append(line);
+    }
+  }
+
   function render() {
     renderMonitors();
     renderAllocation();
@@ -644,12 +674,12 @@ import { preferredSimilarAssets, similarSymbolKey, valuesForSimilarAssets } from
     renderRadar(radar, ownerAssets);
     const ownerTransactions = data.transactions.filter(item => !selectedOwner || item.owner === selectedOwner);
     const overviewTotals = financeOverviewTotals(ownerAssets);
-    $('#finance-total').textContent = money(overviewTotals.currentValue);
-    $('#finance-total-breakdown').textContent = `(Ações: ${money(overviewTotals.currentByCategory.stocks)} - FIIs: ${money(overviewTotals.currentByCategory.fiis)} - Renda Fixa: ${money(overviewTotals.currentByCategory.fixed)} - Outros: ${money(overviewTotals.currentByCategory.others)})`;
+    renderAssetTotal(overviewTotals);
     $('#finance-average-total').textContent = money(overviewTotals.averageValue);
     $('#finance-average-breakdown').textContent = `(Ações: ${money(overviewTotals.averageByCategory.stocks)} - FIIs: ${money(overviewTotals.averageByCategory.fiis)} - Renda Fixa: ${money(overviewTotals.averageByCategory.fixed)} - Outros: ${money(overviewTotals.averageByCategory.others)})`;
     $('#finance-property-entry-current').textContent = money(overviewTotals.availableCurrentValue);
     $('#finance-property-entry-average').textContent = money(overviewTotals.availableAverageValue);
+    showDifference($('#finance-property-entry-change'), overviewTotals.availableCurrentValue, overviewTotals.availableAverageValue);
     $('#finance-income-total').textContent = money(overviewTotals.monthlyIncome);
     $('#finance-income-breakdown').textContent = `(Ações: ${money(overviewTotals.stockMonthlyIncome)} - FIIs: ${money(overviewTotals.fiiMonthlyIncome)})`;
     const monthlyYields = financeMonthlyYields(overviewTotals);
@@ -975,6 +1005,11 @@ import { preferredSimilarAssets, similarSymbolKey, valuesForSimilarAssets } from
     $('#finance-monitor-rows').replaceChildren(); resetMonitor();
     $('#finance-asset-groups').replaceChildren(); $('#finance-assets-groups').replaceChildren(); $('#finance-history').replaceChildren();
     transactionForm.elements.assetId.replaceChildren();
+    $('#finance-total-breakdown').replaceChildren();
+    $('#finance-total-change').textContent = '—';
+    $('#finance-property-entry-change').textContent = '—';
+    $('#finance-property-entry-current').textContent = '—';
+    $('#finance-property-entry-average').textContent = '—';
     $('#finance-total').textContent = '—'; $('#finance-average-total').textContent = '—'; $('#finance-income-total').textContent = '—'; $('#finance-count').textContent = '—';
     renderAllocation(); message(''); controls(); area(false); view('overview');
   });

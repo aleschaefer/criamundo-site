@@ -291,6 +291,30 @@ textarea {
   padding: 20px;
 }
 
+.finance-comparison, #finance-total-breakdown {
+  color: var(--muted);
+  font-size: .82rem;
+  font-variant-numeric: tabular-nums;
+  margin-top: 8px;
+}
+.finance-comparison span { display: inline-block; font-weight: 700; }
+#finance-total-breakdown > div {
+  display: grid;
+  grid-template-columns: 1fr auto minmax(45%, auto);
+  gap: 2px 10px;
+  padding-block: 4px;
+  border-top: 1px solid var(--line);
+}
+#finance-total-breakdown span:not(:first-child) { text-align: right; }
+@media screen {
+  .finance-gain { color: #72d8ac; }
+  .finance-loss { color: #ef7b72; }
+}
+@media (max-width: 1050px), print {
+  #finance-total-breakdown > div { grid-template-columns: 1fr auto; }
+  #finance-total-breakdown span:last-child { grid-column: 1 / -1; }
+}
+
 .finance-income-values {
   display: flex;
   align-items: baseline;

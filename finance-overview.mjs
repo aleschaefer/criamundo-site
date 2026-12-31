@@ -1,3 +1,9 @@
+export function assetValueDifference(current, average) {
+  const base = Math.round(average * 100);
+  const difference = Math.round(current * 100) - base;
+  return { amount: difference / 100, rate: base > 0 ? difference / base : null };
+}
+
 export function financeOverviewTotals(assets = []) {
   let currentValueCents = 0, averageValueCents = 0, availableCurrentValueCents = 0, availableAverageValueCents = 0, stockMonthlyIncome = 0, fiiMonthlyIncome = 0;
   const currentByCategoryCents = { stocks: 0, fiis: 0, fixed: 0, others: 0 };
